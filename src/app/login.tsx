@@ -8,7 +8,7 @@ import { useMemoa } from '../context/MemoaContext';
 import { copy } from '../i18n';
 
 export default function Login() {
-  const { colors, language } = useMemoa();
+  const { colors, language, signIn } = useMemoa();
   const t = (key: Parameters<typeof copy>[1]) => copy(language, key);
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
@@ -18,6 +18,7 @@ export default function Login() {
       Alert.alert(t('loginMissingTitle'), t('loginMissingBody'));
       return;
     }
+    signIn();
     router.replace('/home');
   };
   return (
@@ -31,7 +32,7 @@ export default function Login() {
         <View style={[styles.passwordField, { borderColor: colors.border, backgroundColor: colors.input }]}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} style={[styles.passwordInput, { color: colors.text }]} placeholder={t('passwordPlaceholder')} placeholderTextColor={colors.muted} /><Pressable onPress={() => setShowPassword(!showPassword)}><Feather name={showPassword ? 'eye' : 'eye-off'} color={colors.muted} size={21} /></Pressable></View>
         <Pressable onPress={login} style={[styles.loginButton, { backgroundColor: colors.primary }]}><Text style={[styles.loginText, { color: colors.onPrimary }]}>{t('login')}</Text></Pressable>
         <View style={styles.or}><View style={[styles.line, { backgroundColor: colors.border }]} /><Text style={[styles.orText, { color: colors.muted }]}>{t('orContinue')}</Text><View style={[styles.line, { backgroundColor: colors.border }]} /></View>
-        <View style={styles.options}>{['mail', 'key', 'lock'].map((icon) => <Pressable key={icon} onPress={() => router.replace('/home')} style={[styles.option, { borderColor: colors.border }]}><Feather name={icon as 'mail'} color={colors.text} size={22} /></Pressable>)}</View>
+        <View style={styles.options}>{['mail', 'key', 'lock'].map((icon) => <Pressable key={icon} onPress={() => { signIn(); router.replace('/home'); }} style={[styles.option, { borderColor: colors.border }]}><Feather name={icon as 'mail'} color={colors.text} size={22} /></Pressable>)}</View>
       </View>
     </SafeAreaView>
   );

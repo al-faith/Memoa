@@ -1,11 +1,12 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMemoa } from '../../context/MemoaContext';
 
 export default function AccountScreen() {
-  const { tasks, memos, folders, profile, colors, language } = useMemoa();
+  const { tasks, memos, folders, profile, colors, language, signOut } = useMemoa();
+  const insets = useSafeAreaInsets();
   const isEnglish = language === 'en';
   const l = (id: string, en: string) => isEnglish ? en : id;
   const done = tasks.filter((task) => task.completed).length;
@@ -13,9 +14,17 @@ export default function AccountScreen() {
   const activeMemos = memos.filter((memo) => !memo.archived);
   const checklistTotal = activeMemos.reduce((total, memo) => total + memo.checklist.length, 0);
   const checklistDone = activeMemos.reduce((total, memo) => total + memo.checklist.filter((item) => item.completed).length, 0);
+  const confirmSignOut = () => Alert.alert(
+    l('Keluar dari demo?', 'Exit demo?'),
+    l('Data Memoa tetap tersimpan di perangkat ini.', 'Your Memoa data stays on this device.'),
+    [
+      { text: l('Batal', 'Cancel'), style: 'cancel' },
+      { text: l('Keluar', 'Exit'), style: 'destructive', onPress: () => { signOut(); router.replace('/login'); } },
+    ],
+  );
 
   return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top']}>
-    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 10) + 104 }]} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>{l('Akun', 'Account')}</Text>
         <Pressable onPress={() => router.push('/settings')} style={[styles.settings, { borderColor: colors.border }]} accessibilityLabel={l('Buka pengaturan', 'Open settings')}>
@@ -52,7 +61,7 @@ export default function AccountScreen() {
         <Pressable onPress={() => router.push('/settings')} style={[styles.preferenceLink, { borderColor: colors.border }]}>
           <Feather name="sliders" size={18} color={colors.text} /><Text style={[styles.preferenceText, { color: colors.text }]}>{l('Pengaturan Memoa', 'Memoa settings')}</Text><Feather name="chevron-right" size={18} color={colors.muted} />
         </Pressable>
-        <Pressable onPress={() => router.replace('/login')} style={[styles.logout, { borderColor: colors.border }]}><Feather name="log-out" size={17} color={colors.text} /><Text style={[styles.logoutText, { color: colors.text }]}>{l('Keluar dari demo', 'Exit demo')}</Text></Pressable>
+        <Pressable onPress={confirmSignOut} style={[styles.logout, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel={l('Keluar dari demo', 'Exit demo')}><Feather name="log-out" size={17} color={colors.text} /><Text style={[styles.logoutText, { color: colors.text }]}>{l('Keluar dari demo', 'Exit demo')}</Text></Pressable>
       </View>
     </ScrollView>
   </SafeAreaView>;
@@ -64,7 +73,7 @@ function Stat({ icon, number, label, colors }: { icon: React.ComponentProps<type
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  scroll: { paddingBottom: 126 },
+  scroll: {},
   header: { height: 92, paddingHorizontal: 32, justifyContent: 'space-between', alignItems: 'center', flexDirection: 'row' },
   title: { fontSize: 25, fontWeight: '800' },
   settings: { height: 36, width: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

@@ -88,7 +88,7 @@ function MemoFormEditor({ id }: { id?: string }) {
     router.back();
   };
 
-  return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['bottom']}>
+  return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
     <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.select({ ios: 'padding', default: undefined })}>
       <View style={[styles.handle, { backgroundColor: colors.border }]} />
       <View style={styles.headingRow}>
@@ -96,7 +96,7 @@ function MemoFormEditor({ id }: { id?: string }) {
         <Pressable onPress={() => router.back()} style={[styles.close, { borderColor: colors.border }]} accessibilityLabel={l('Tutup', 'Close')}><Feather name="x" size={18} color={colors.text} /></Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentInsetAdjustmentBehavior="automatic">
         <Label text={l('Judul memo', 'Memo title')} colors={colors} />
         <TextInput autoFocus value={title} onChangeText={setTitle} placeholder={l('Contoh: Ide akhir pekan', 'Example: Weekend ideas')} placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.primary, backgroundColor: colors.input }]} />
 
@@ -105,7 +105,7 @@ function MemoFormEditor({ id }: { id?: string }) {
 
         <Label text={l('Folder', 'Folder')} colors={colors} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillScroll} keyboardShouldPersistTaps="handled">
-          {folderOptions.map((option) => <Pressable key={option} onPress={() => setFolder(option)} style={[styles.pill, { borderColor: colors.border }, folder === option && { backgroundColor: colors.primary, borderColor: colors.primary }]}><Text style={[styles.pillText, { color: colors.text }, folder === option && { color: colors.onPrimary }]}>{option}</Text></Pressable>)}
+          {folderOptions.map((option) => <Pressable key={option} onPress={() => setFolder(option)} style={[styles.pill, { borderColor: colors.border }, folder === option && { backgroundColor: colors.primary, borderColor: colors.primary }]} accessibilityRole="button" accessibilityState={{ selected: folder === option }} accessibilityLabel={l(`Pilih folder ${option}`, `Choose ${option} folder`)}><Text style={[styles.pillText, { color: colors.text }, folder === option && { color: colors.onPrimary }]}>{option}</Text></Pressable>)}
         </ScrollView>
         <TextInput value={folder} onChangeText={setFolder} placeholder={l('Atau tulis folder baru', 'Or type a new folder')} placeholderTextColor={colors.muted} style={[styles.subInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.input }]} />
 
@@ -114,7 +114,7 @@ function MemoFormEditor({ id }: { id?: string }) {
         <View style={styles.addRow}><TextInput value={tagText} onChangeText={setTagText} onSubmitEditing={addTags} placeholder={l('Tambah label, pisahkan koma', 'Add tags, separated by commas')} placeholderTextColor={colors.muted} style={[styles.addInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.input }]} /><Pressable onPress={addTags} style={[styles.addButton, { backgroundColor: colors.tag }]} accessibilityLabel={l('Tambah label', 'Add tag')}><Feather name="plus" color={colors.primary} size={20} /></Pressable></View>
 
         <Label text={l('Warna memo', 'Memo color')} colors={colors} />
-        <View style={styles.colorRow}>{colorOptions.map((option) => <Pressable key={option.value} onPress={() => setColor(option.value)} style={[styles.colorOption, { borderColor: colors.border }, color === option.value && { borderColor: colors.primary, backgroundColor: colors.tag }]}><View style={[styles.swatch, { backgroundColor: option.swatch }]}>{color === option.value && <Feather name="check" size={13} color="#FFFFFF" />}</View><Text style={[styles.colorText, { color: colors.text }]}>{isEnglish ? option.en : option.id}</Text></Pressable>)}</View>
+        <View style={styles.colorRow}>{colorOptions.map((option) => <Pressable key={option.value} onPress={() => setColor(option.value)} style={[styles.colorOption, { borderColor: colors.border }, color === option.value && { borderColor: colors.primary, backgroundColor: colors.tag }]} accessibilityRole="button" accessibilityState={{ selected: color === option.value }} accessibilityLabel={l(`Pilih warna ${option.id}`, `Choose ${option.en} color`)}><View style={[styles.swatch, { backgroundColor: option.swatch }]}>{color === option.value && <Feather name="check" size={13} color="#FFFFFF" />}</View><Text style={[styles.colorText, { color: colors.text }]}>{isEnglish ? option.en : option.id}</Text></Pressable>)}</View>
 
         <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Pressable onPress={() => setShowChecklist((value) => !value)} style={styles.sectionHeader}><View style={[styles.sectionIcon, { backgroundColor: colors.tag }]}><Feather name="check-square" size={16} color={colors.primary} /></View><View style={styles.sectionCopy}><Text style={[styles.sectionTitle, { color: colors.text }]}>{l('Checklist', 'Checklist')}</Text><Text style={[styles.sectionHint, { color: colors.muted }]}>{checklist.length ? `${checklist.filter((item) => item.completed).length}/${checklist.length} ${l('selesai', 'done')}` : l('Bagi ide besar jadi langkah kecil', 'Break a big idea into small steps')}</Text></View><Feather name={showChecklist ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} /></Pressable>
@@ -142,7 +142,7 @@ function MemoFormEditor({ id }: { id?: string }) {
 }
 
 function LoadingMemoForm({ colors, language }: { colors: ReturnType<typeof useMemoa>['colors']; language: 'id' | 'en' }) {
-  return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['bottom']}><View style={styles.loading}><View style={[styles.handle, { backgroundColor: colors.border }]} /><Text style={[styles.loadingText, { color: colors.muted }]}>{language === 'en' ? 'Preparing your memo…' : 'Menyiapkan memomu…'}</Text></View></SafeAreaView>;
+  return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}><View style={styles.loading}><View style={[styles.handle, { backgroundColor: colors.border }]} /><Text style={[styles.loadingText, { color: colors.muted }]}>{language === 'en' ? 'Preparing your memo…' : 'Menyiapkan memomu…'}</Text></View></SafeAreaView>;
 }
 
 function Label({ text, colors }: { text: string; colors: ReturnType<typeof useMemoa>['colors'] }) { return <Text style={[styles.label, { color: colors.text }]}>{text}</Text>; }
@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
   handle: { width: 41, height: 5, borderRadius: 4, alignSelf: 'center', marginTop: 11, marginBottom: 12 },
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 28, marginBottom: 11 },
   title: { fontSize: 25, fontWeight: '800' },
-  subtitle: { fontSize: 11, fontWeight: '600', marginTop: 3 },
+  subtitle: { fontSize: 12, fontWeight: '600', marginTop: 3 },
   close: { height: 34, width: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   form: { paddingHorizontal: 28, paddingBottom: 18 },
   label: { fontSize: 14, fontWeight: '800', marginBottom: 8, marginTop: 8 },
@@ -176,24 +176,24 @@ const styles = StyleSheet.create({
   colorRow: { flexDirection: 'row', gap: 7 },
   colorOption: { flex: 1, minHeight: 62, borderWidth: 1, borderRadius: 15, alignItems: 'center', justifyContent: 'center', gap: 4 },
   swatch: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  colorText: { fontSize: 9, fontWeight: '700' },
+  colorText: { fontSize: 11, fontWeight: '700' },
   sectionCard: { borderWidth: 1.2, borderRadius: 20, padding: 14, marginTop: 20 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center' },
   sectionIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   sectionCopy: { flex: 1 },
   sectionTitle: { fontSize: 14, fontWeight: '800' },
-  sectionHint: { fontSize: 10, marginTop: 2 },
+  sectionHint: { fontSize: 11, lineHeight: 15, marginTop: 2 },
   checklistArea: { marginTop: 13 },
   checklistRow: { flexDirection: 'row', alignItems: 'center', minHeight: 38, gap: 9 },
   checkToggle: { width: 20, height: 20, borderRadius: 7, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   checkInput: { flex: 1, minHeight: 36, fontSize: 12, paddingVertical: 4 },
-  localNote: { fontSize: 10, lineHeight: 14, marginTop: -2, marginBottom: 8 },
+  localNote: { fontSize: 11, lineHeight: 16, marginTop: -2, marginBottom: 8 },
   reminderRow: { flexDirection: 'row', gap: 7 },
   reminder: { flex: 1, minHeight: 36, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 3, flexDirection: 'row' },
-  reminderText: { fontSize: 9, fontWeight: '700' },
+  reminderText: { fontSize: 11, fontWeight: '700' },
   statusRow: { flexDirection: 'row', gap: 7 },
   statusPill: { flex: 1, minHeight: 38, borderWidth: 1, borderRadius: 14, alignItems: 'center', justifyContent: 'center', gap: 5, flexDirection: 'row', paddingHorizontal: 4 },
-  statusText: { fontSize: 10, fontWeight: '700' },
+  statusText: { fontSize: 11, fontWeight: '700' },
   footer: { height: 68, paddingHorizontal: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1 },
   cancel: { height: 44, paddingHorizontal: 14, justifyContent: 'center' },
   cancelText: { fontSize: 13, fontWeight: '800' },

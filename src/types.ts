@@ -7,7 +7,13 @@ export type Task = {
   time: string;
   priority: Priority;
   completed: boolean;
+  /** Local YYYY-MM-DD date, or null when the task has no planned day. */
+  dueDate: string | null;
+  /** A short private note that adds useful context to a task. */
+  notes: string;
 };
+
+export type TaskInput = Omit<Task, 'id' | 'completed'>;
 
 export type MemoColor = 'sage' | 'cream' | 'peach' | 'lavender';
 

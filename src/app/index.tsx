@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,10 +26,22 @@ const englishSlides: Slide[] = [
 
 export default function Welcome() {
   const [step, setStep] = useState(0);
-  const { colors, language } = useMemoa();
+  const { colors, language, isReady, hasOnboarded, isSignedIn, completeOnboarding } = useMemoa();
   const slides = language === 'en' ? englishSlides : indonesianSlides;
   const slide = slides[step];
-  const next = () => step === slides.length - 1 ? router.replace('/login') : setStep((current) => current + 1);
+  const next = () => {
+    if (step === slides.length - 1) {
+      completeOnboarding();
+      router.replace('/login');
+      return;
+    }
+    setStep((current) => current + 1);
+  };
+
+  if (!isReady) return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} />;
+  if (isSignedIn) return <Redirect href="/home" />;
+  if (hasOnboarded) return <Redirect href="/login" />;
+
   return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]}>
     <View style={styles.brandArea}><Brand /><View style={[styles.slideGlyph, { backgroundColor: colors.tag }]}><Feather name={slide.icon} size={29} color={colors.primary} /></View><Text style={[styles.body, { color: colors.muted }]}>{slide.body}</Text></View>
     <View style={[styles.panel, { backgroundColor: colors.primary }]}><View style={[styles.orb, styles.orbLeft, { backgroundColor: colors.surface }]} /><View style={[styles.orb, styles.orbRight, { backgroundColor: colors.surface }]} /><Text style={[styles.message, { color: colors.onPrimary }]}>{slide.title}</Text><View style={styles.dots}>{slides.map((_, index) => <View key={index} style={[styles.dot, { backgroundColor: colors.tag }, index === step && { backgroundColor: colors.surface }]} />)}</View><Pressable onPress={next} style={({ pressed }) => [styles.nextButton, { backgroundColor: colors.surface }, pressed && styles.pressed]} accessibilityRole="button"><Text style={[styles.nextText, { color: colors.text }]}>{copy(language, step === slides.length - 1 ? 'start' : 'next')}</Text><Feather name="arrow-right" size={18} color={colors.text} /></Pressable></View>

@@ -2,10 +2,12 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MemoCard } from '../../components/MemoCard';
 import { TaskCard } from '../../components/TaskCard';
 import { useMemoa } from '../../context/MemoaContext';
+import { Task } from '../../types';
+import { formatTaskDate, isOverdueTask, sortTasks, taskDateKey } from '../../utils/task';
 
 type HomeMode = 'tasks' | 'memos';
 
@@ -13,15 +15,18 @@ export default function HomeScreen() {
   const [mode, setMode] = useState<HomeMode>('tasks');
   const [query, setQuery] = useState('');
   const { tasks, memos, profile, isReady, toggleTask, toggleMemoPin, toggleMemoFavorite, colors, language, t } = useMemoa();
+  const insets = useSafeAreaInsets();
   const l = (id: string, en: string) => language === 'en' ? en : id;
   const cleanQuery = query.trim().toLowerCase();
 
-  const matchingTasks = useMemo(() => tasks
-    .filter((item) => `${item.title} ${item.folder} ${item.time}`.toLowerCase().includes(cleanQuery))
-    .sort((a, b) => Number(a.completed) - Number(b.completed)), [tasks, cleanQuery]);
+  const matchingTasks = useMemo(() => sortTasks(tasks
+    .filter((item) => `${item.title} ${item.folder} ${item.time} ${item.notes}`.toLowerCase().includes(cleanQuery))), [tasks, cleanQuery]);
   const activeTasks = useMemo(() => matchingTasks.filter((item) => !item.completed), [matchingTasks]);
   const shownTasks = useMemo(() => (cleanQuery ? matchingTasks : activeTasks).slice(0, 3), [matchingTasks, activeTasks, cleanQuery]);
   const completedCount = tasks.filter((item) => item.completed).length;
+  const todayCount = tasks.filter((item) => !item.completed && item.dueDate === taskDateKey()).length;
+  const overdueCount = tasks.filter(isOverdueTask).length;
+  const focusTask = activeTasks[0];
 
   const shownMemos = useMemo(() => memos
     .filter((item) => !item.archived && [item.title, item.excerpt, item.folder, ...item.tags, ...item.checklist.map((check) => check.text)].join(' ').toLowerCase().includes(cleanQuery))
@@ -29,7 +34,7 @@ export default function HomeScreen() {
     .slice(0, 3), [memos, cleanQuery]);
   const pinnedCount = memos.filter((item) => !item.archived && item.pinned).length;
   const modeTitle = mode === 'tasks'
-    ? l('Rencanamu hari ini', 'Your plan today')
+    ? l('Agenda terdekat', 'Upcoming plan')
     : pinnedCount > 0 ? l('Memo yang disematkan', 'Pinned memos') : l('Catatan terakhirmu', 'Your latest notes');
   const statusCopy = mode === 'tasks'
     ? `${activeTasks.length} ${l('aktif', 'active')}`
@@ -38,7 +43,7 @@ export default function HomeScreen() {
   if (!isReady) return <HomeLoading />;
 
   return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top']}>
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 10) + 104 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <View style={styles.greeting}>
         <Pressable onPress={() => router.push('/profile-form')} style={[styles.avatar, { backgroundColor: colors.tag }]} accessibilityRole="button" accessibilityLabel={l('Edit profil', 'Edit profile')}>
           <Text style={[styles.avatarText, { color: colors.text }]}>{profile.initials}</Text>
@@ -80,6 +85,8 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
+      {mode === 'tasks' && !cleanQuery && <DailyFocus task={focusTask} completedCount={completedCount} totalCount={tasks.length} todayCount={todayCount} overdueCount={overdueCount} colors={colors} language={language} />}
+
       <View style={styles.contentHeader}>
         <View>
           <Text style={[styles.contentTitle, { color: colors.text }]}>{modeTitle}</Text>
@@ -98,6 +105,20 @@ export default function HomeScreen() {
       </Pressable>
     </ScrollView>
   </SafeAreaView>;
+}
+
+function DailyFocus({ task, completedCount, totalCount, todayCount, overdueCount, colors, language }: { task?: Task; completedCount: number; totalCount: number; todayCount: number; overdueCount: number; colors: ReturnType<typeof useMemoa>['colors']; language: 'id' | 'en' }) {
+  const l = (indonesian: string, english: string) => language === 'en' ? english : indonesian;
+  const progress = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
+  return <View style={[styles.focusCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <View style={styles.focusHead}>
+      <View><Text style={[styles.focusEyebrow, { color: colors.primary }]}>{l('FOKUS HARI INI', 'TODAY\'S FOCUS')}</Text><Text style={[styles.focusTitle, { color: colors.text }]}>{task ? l('Satu langkah yang paling dekat', 'One step that is close by') : l('Beri ruang untuk rencanamu', 'Make room for your plans')}</Text></View>
+      <View style={[styles.focusProgress, { backgroundColor: colors.tag }]}><Text style={[styles.focusProgressText, { color: colors.primary }]}>{progress}%</Text></View>
+    </View>
+    <View style={[styles.focusTrack, { backgroundColor: colors.surfaceSoft }]}><View style={[styles.focusFill, { width: `${progress}%`, backgroundColor: colors.success }]} /></View>
+    {task ? <Pressable onPress={() => router.push({ pathname: '/task-detail', params: { id: task.id } })} style={[styles.focusTask, { backgroundColor: colors.input }]} accessibilityRole="button" accessibilityLabel={l(`Buka tugas ${task.title}`, `Open task ${task.title}`)}><View style={[styles.focusTaskIcon, { backgroundColor: task.priority === 'high' ? `${colors.danger}20` : colors.tag }]}><Feather name={task.priority === 'high' ? 'flag' : 'check-square'} size={16} color={task.priority === 'high' ? colors.danger : colors.primary} /></View><View style={styles.focusTaskCopy}><Text numberOfLines={1} style={[styles.focusTaskTitle, { color: colors.text }]}>{task.title}</Text><Text style={[styles.focusTaskMeta, { color: colors.muted }]}>{formatTaskDate(task.dueDate, language)} · {task.time}</Text></View><Feather name="chevron-right" size={18} color={colors.muted} /></Pressable> : <Text style={[styles.focusEmpty, { color: colors.muted }]}>{l('Belum ada tugas aktif. Tambahkan satu hal kecil saat kamu siap.', 'No active task yet. Add one small thing when you are ready.')}</Text>}
+    <View style={styles.focusFooter}><Text style={[styles.focusSummary, { color: colors.muted }]}>{todayCount} {l('untuk hari ini', 'for today')}{overdueCount > 0 ? ` · ${overdueCount} ${l('perlu perhatian', 'needs attention')}` : ''}</Text><View style={styles.quickActions}><Pressable onPress={() => router.push('/task-form')} style={[styles.quickAction, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={l('Tambah tugas', 'Add task')}><Feather name="plus" size={14} color={colors.onPrimary} /><Text style={[styles.quickActionText, { color: colors.onPrimary }]}>{l('Tugas', 'Task')}</Text></Pressable><Pressable onPress={() => router.push('/memo-form')} style={[styles.quickAction, { backgroundColor: colors.tag }]} accessibilityRole="button" accessibilityLabel={l('Tulis memo', 'Write memo')}><Feather name="edit-3" size={13} color={colors.primary} /><Text style={[styles.quickActionText, { color: colors.primary }]}>{l('Memo', 'Memo')}</Text></Pressable></View></View>
+  </View>;
 }
 
 function EmptyHome({ mode, query, completedAll, onPress }: { mode: HomeMode; query: string; completedAll: boolean; onPress: () => void }) {
@@ -136,7 +157,7 @@ function HomeLoading() {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { paddingHorizontal: 31, paddingTop: 28, paddingBottom: 138 },
+  content: { paddingHorizontal: 31, paddingTop: 28 },
   greeting: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
   greetingCopy: { flex: 1, minWidth: 0 },
   avatar: { height: 59, width: 59, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginRight: 15 },
@@ -149,6 +170,25 @@ const styles = StyleSheet.create({
   switcher: { height: 42, borderRadius: 22, padding: 4, flexDirection: 'row', width: 198, alignSelf: 'center', borderWidth: 1, marginBottom: 15 },
   switchItem: { flex: 1, borderRadius: 18, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 },
   switchText: { fontSize: 13, fontWeight: '800' },
+  focusCard: { borderWidth: 1.2, borderRadius: 25, padding: 15, marginBottom: 17 },
+  focusHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  focusEyebrow: { fontSize: 9, letterSpacing: 0.75, fontWeight: '800' },
+  focusTitle: { fontSize: 14, fontWeight: '800', marginTop: 4 },
+  focusProgress: { minWidth: 42, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7 },
+  focusProgressText: { fontSize: 10, fontWeight: '800' },
+  focusTrack: { height: 7, borderRadius: 4, overflow: 'hidden', marginTop: 13 },
+  focusFill: { height: '100%', borderRadius: 4 },
+  focusTask: { minHeight: 55, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 10, marginTop: 13 },
+  focusTaskIcon: { height: 33, width: 33, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  focusTaskCopy: { flex: 1, minWidth: 0 },
+  focusTaskTitle: { fontSize: 12, fontWeight: '800' },
+  focusTaskMeta: { fontSize: 10, fontWeight: '600', marginTop: 2 },
+  focusEmpty: { fontSize: 11, lineHeight: 16, marginTop: 12 },
+  focusFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 13 },
+  focusSummary: { flex: 1, fontSize: 10, lineHeight: 14, fontWeight: '600' },
+  quickActions: { flexDirection: 'row', gap: 6 },
+  quickAction: { height: 31, borderRadius: 16, paddingHorizontal: 9, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 },
+  quickActionText: { fontSize: 10, fontWeight: '800' },
   contentHeader: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   contentTitle: { fontSize: 15, fontWeight: '800' },
   progressCopy: { fontSize: 10, fontWeight: '600', marginTop: 2 },

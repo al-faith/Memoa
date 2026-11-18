@@ -2,7 +2,7 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderFilter } from '../../components/FolderFilter';
 import { MemoCard } from '../../components/MemoCard';
 import { useMemoa } from '../../context/MemoaContext';
@@ -12,6 +12,7 @@ type Scope = 'all' | 'pinned' | 'favorite' | 'archived';
 
 export default function MemosScreen() {
   const { memos, folders, memoPreferences, toggleMemoPin, toggleMemoFavorite, colors, language, t } = useMemoa();
+  const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [folder, setFolder] = useState('__all__');
@@ -46,6 +47,7 @@ export default function MemosScreen() {
   }, [memos, scope, folder, query, memoPreferences.sort]);
   const visibleTotal = memos.filter((memo) => scope === 'archived' ? memo.archived : !memo.archived).length;
   const sortLabel = memoPreferences.sort === 'newest' ? l('Terbaru', 'Newest') : memoPreferences.sort === 'oldest' ? l('Terlama', 'Oldest') : 'A–Z';
+  const fabBottom = Math.max(insets.bottom, 10) + 92;
 
   return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top']}>
     <View style={[styles.header, { borderColor: colors.border }]}>
@@ -57,7 +59,7 @@ export default function MemosScreen() {
       </View>
     </View>
 
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: fabBottom + 86 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow} style={styles.scopeScroll}>
         {scopes.map((item) => <Pressable key={item.value} onPress={() => setScope(item.value)} style={[styles.scopePill, { borderColor: colors.border, backgroundColor: colors.surface }, scope === item.value && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
           <Feather name={item.icon} size={13} color={scope === item.value ? colors.onPrimary : colors.muted} />
@@ -76,7 +78,7 @@ export default function MemosScreen() {
       <Text style={[styles.sortHint, { color: colors.muted }]}>{l('Urutan diatur dari Pengaturan Memoa', 'Order is set from Memoa settings')}: {sortLabel}</Text>
     </ScrollView>
 
-    <Pressable onPress={() => router.push('/memo-form')} style={({ pressed }) => [styles.fab, { backgroundColor: colors.primary }, pressed && styles.fabPressed]} accessibilityLabel={t('addMemo')}><Feather name="plus" size={36} color={colors.onPrimary} /></Pressable>
+    <Pressable onPress={() => router.push('/memo-form')} style={({ pressed }) => [styles.fab, { backgroundColor: colors.primary, bottom: fabBottom }, pressed && styles.fabPressed]} accessibilityRole="button" accessibilityLabel={t('addMemo')}><Feather name="plus" size={36} color={colors.onPrimary} /></Pressable>
   </SafeAreaView>;
 }
 
@@ -100,7 +102,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 18, fontWeight: '700' },
   headerButtons: { marginLeft: 'auto', flexDirection: 'row', gap: 8 },
   roundIcon: { height: 34, width: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { paddingHorizontal: 31, paddingTop: 14, paddingBottom: 155 },
+  content: { paddingHorizontal: 31, paddingTop: 14 },
   scopeScroll: { marginHorizontal: -31 },
   scopeRow: { paddingHorizontal: 31, gap: 8, paddingBottom: 13 },
   scopePill: { height: 33, borderWidth: 1, borderRadius: 17, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -111,7 +113,7 @@ const styles = StyleSheet.create({
   subheading: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   subheadingText: { fontSize: 12, fontWeight: '800' },
   sortHint: { textAlign: 'center', fontSize: 9, lineHeight: 13, marginTop: 5 },
-  fab: { position: 'absolute', right: 30, bottom: 151, height: 59, width: 59, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  fab: { position: 'absolute', right: 30, height: 59, width: 59, borderRadius: 19, alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#21352A', shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
   fabPressed: { opacity: 0.75 },
   emptyWrap: { alignItems: 'center', paddingHorizontal: 24, paddingTop: 31 },
   emptyIcon: { height: 53, width: 53, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },

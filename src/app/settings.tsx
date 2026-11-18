@@ -116,7 +116,7 @@ export default function SettingsScreen() {
         <ActionRow icon="trash-2" title={l('Hapus seluruh data lokal', 'Clear all local data')} detail={l('Kosongkan Memoa pada perangkat ini.', 'Empty Memoa on this device.')} onPress={confirmClear} colors={colors} destructive />
       </SettingCard>
 
-      <View style={styles.version}><MaterialCommunityIcons name="leaf" size={15} color={colors.primary} /><Text style={[styles.versionText, { color: colors.muted }]}>Memoa · Frontend 1.1</Text></View>
+      <View style={styles.version}><MaterialCommunityIcons name="leaf" size={15} color={colors.primary} /><Text style={[styles.versionText, { color: colors.muted }]}>Memoa · Frontend 1.2</Text></View>
     </ScrollView>
   </SafeAreaView>;
 }

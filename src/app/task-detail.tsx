@@ -3,12 +3,15 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { priorityCopyKey, useMemoa } from '../context/MemoaContext';
+import { formatTaskDate, isOverdueTask } from '../utils/task';
 
 export default function TaskDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { tasks, colors, toggleTask, deleteTask, t } = useMemoa();
+  const { tasks, colors, language, toggleTask, deleteTask, t } = useMemoa();
   const task = tasks.find((item) => item.id === id);
   if (!task) return <Missing />;
+  const l = (indonesian: string, english: string) => language === 'en' ? english : indonesian;
+  const overdue = isOverdueTask(task);
 
   const remove = () => Alert.alert(t('deleteTask'), t('deleteTaskBody'), [
     { text: t('cancel'), style: 'cancel' },
@@ -20,19 +23,20 @@ export default function TaskDetail() {
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={[styles.badge, { backgroundColor: colors.tag }]}><MaterialCommunityIcons name="folder-outline" size={14} color={colors.text} /><Text style={[styles.badgeText, { color: colors.text }]}>{task.folder}</Text></View>
       <Text style={[styles.title, { color: colors.text }]}>{task.title}</Text>
-      <Text style={[styles.subtitle, { color: colors.muted }]}>{t('taskDetailHint')}</Text>
+      <Text style={[styles.subtitle, { color: colors.muted }]}>{overdue ? l('Tugas ini melewati jadwalnya. Kamu bisa menyelesaikannya atau mengatur ulang detailnya.', 'This task is past its planned day. You can complete it or adjust its details.') : t('taskDetailHint')}</Text>
       <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Info icon="clock" title={t('time')} value={task.time} colors={colors} />
+        <Info icon={overdue ? 'alert-circle' : 'calendar'} title={l('Jadwal', 'Schedule')} value={`${formatTaskDate(task.dueDate, language)} · ${task.time}`} colors={colors} tone={overdue ? colors.danger : colors.primary} />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <Info icon="flag" title={t('priority')} value={t(priorityCopyKey[task.priority])} colors={colors} />
       </View>
+      {task.notes ? <View style={[styles.notesCard, { backgroundColor: colors.surfaceSoft }]}><Feather name="align-left" size={16} color={colors.primary} /><View style={styles.notesCopy}><Text style={[styles.notesLabel, { color: colors.text }]}>{l('Catatan kecil', 'Small note')}</Text><Text style={[styles.notesText, { color: colors.muted }]}>{task.notes}</Text></View></View> : null}
       <Pressable onPress={() => toggleTask(task.id)} style={[styles.completeButton, { backgroundColor: task.completed ? colors.tag : colors.primary }]}><Feather name={task.completed ? 'check-circle' : 'circle'} color={task.completed ? colors.success : colors.onPrimary} size={20} /><Text style={[styles.completeText, { color: task.completed ? colors.text : colors.onPrimary }]}>{task.completed ? t('completedTask') : t('completeTask')}</Text></Pressable>
     </ScrollView>
   </SafeAreaView>;
 }
 
-function Info({ icon, title, value, colors }: { icon: 'clock' | 'flag'; title: string; value: string; colors: ReturnType<typeof useMemoa>['colors'] }) {
-  return <View style={styles.info}><Feather name={icon} size={18} color={colors.primary} /><View><Text style={[styles.infoLabel, { color: colors.muted }]}>{title}</Text><Text style={[styles.infoValue, { color: colors.text }]}>{value}</Text></View></View>;
+function Info({ icon, title, value, colors, tone }: { icon: 'calendar' | 'flag' | 'alert-circle'; title: string; value: string; colors: ReturnType<typeof useMemoa>['colors']; tone?: string }) {
+  return <View style={styles.info}><Feather name={icon} size={18} color={tone ?? colors.primary} /><View><Text style={[styles.infoLabel, { color: colors.muted }]}>{title}</Text><Text style={[styles.infoValue, { color: colors.text }]}>{value}</Text></View></View>;
 }
 
 function Missing() {
@@ -41,5 +45,5 @@ function Missing() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 }, topbar: { height: 72, paddingHorizontal: 27, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, actions: { flexDirection: 'row', gap: 10 }, iconButton: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' }, content: { paddingHorizontal: 31, paddingTop: 24, paddingBottom: 48 }, badge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }, badgeText: { fontSize: 12, fontWeight: '700' }, title: { fontSize: 30, lineHeight: 38, fontWeight: '800', marginTop: 20 }, subtitle: { fontSize: 15, lineHeight: 22, marginTop: 10, maxWidth: 290 }, infoCard: { borderWidth: 1.2, borderRadius: 28, padding: 19, marginTop: 32 }, info: { flexDirection: 'row', alignItems: 'center', gap: 13 }, infoLabel: { fontSize: 12, fontWeight: '600' }, infoValue: { fontSize: 16, fontWeight: '800', marginTop: 3 }, divider: { height: 1, marginVertical: 17 }, completeButton: { height: 56, borderRadius: 18, marginTop: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }, completeText: { fontSize: 15, fontWeight: '800' }, missing: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 15 }, missingTitle: { fontWeight: '800', fontSize: 20 }, backText: { fontWeight: '800' },
+  page: { flex: 1 }, topbar: { height: 72, paddingHorizontal: 27, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, actions: { flexDirection: 'row', gap: 10 }, iconButton: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' }, content: { paddingHorizontal: 31, paddingTop: 24, paddingBottom: 48 }, badge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }, badgeText: { fontSize: 12, fontWeight: '700' }, title: { fontSize: 30, lineHeight: 38, fontWeight: '800', marginTop: 20 }, subtitle: { fontSize: 15, lineHeight: 22, marginTop: 10, maxWidth: 290 }, infoCard: { borderWidth: 1.2, borderRadius: 28, padding: 19, marginTop: 32 }, info: { flexDirection: 'row', alignItems: 'center', gap: 13 }, infoLabel: { fontSize: 12, fontWeight: '600' }, infoValue: { fontSize: 16, fontWeight: '800', marginTop: 3 }, divider: { height: 1, marginVertical: 17 }, notesCard: { borderRadius: 20, padding: 15, marginTop: 14, flexDirection: 'row', gap: 10 }, notesCopy: { flex: 1 }, notesLabel: { fontSize: 12, fontWeight: '800' }, notesText: { fontSize: 12, lineHeight: 18, marginTop: 3 }, completeButton: { height: 56, borderRadius: 18, marginTop: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }, completeText: { fontSize: 15, fontWeight: '800' }, missing: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 15 }, missingTitle: { fontWeight: '800', fontSize: 20 }, backText: { fontWeight: '800' },
 });
