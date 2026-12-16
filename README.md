@@ -1,42 +1,93 @@
-# Memoa
+<div align="center">
+  <img src="./assets/memoa-app-icon.png" alt="Memoa Logo" width="92" height="92" />
 
-Aplikasi pencatatan kaya fitur dan planner tugas berbasis **React Native + Expo Router** dengan **Backend mandiri Node.js + SQLite**.
+  <h1>Memoa</h1>
+  <p><strong>Satu ruang tenang untuk semua catatan dan rencanamu.</strong></p>
+  <p>
+    Aplikasi pencatatan bebas dan planner tugas bergaya <em>Warm Botanical Paper</em> dengan editor kaya elemen,
+    animasi transisi halus, penyimpanan lokal di memori HP, serta dukungan opsional Login Google &amp; Firebase.
+  </p>
 
-## Cara Menjalankan (Backend + Frontend)
+  <p>
+    <img src="https://img.shields.io/badge/Expo-~58.0-1C2024?style=flat-square&logo=expo&logoColor=white" alt="Expo" />
+    <img src="https://img.shields.io/badge/React_Native-0.88-4E745E?style=flat-square&logo=react&logoColor=white" alt="React Native" />
+    <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Storage-Local--First-447A5A?style=flat-square" alt="Local-First" />
+    <img src="https://img.shields.io/badge/Firebase-Optional_Sync-DD2C00?style=flat-square&logo=firebase&logoColor=white" alt="Firebase Optional" />
+  </p>
+</div>
 
-### 1. Jalankan Backend (Terminal 1)
-```powershell
-cd backend
-npm start
-```
-Backend berjalan di `http://localhost:4000` (gratis Rp 0, memakai `node:sqlite` bawaan Node.js 24).
+---
 
-### 2. Jalankan Aplikasi di HP / Web (Terminal 2)
-```powershell
-cd memoa
-npx expo start -c
-```
-Scan QR code memakai **Expo Go**. Saat di Wi-Fi/hotspot yang sama, Memoa otomatis mendeteksi IP laptop untuk menyambungkan ke backend — atau bisa diatur manual di **Pengaturan → Backend & Sinkronisasi**. Aplikasi juga tetap berjalan lancar dalam **Mode Offline Lokal** walau backend sedang mati.
+## Mengapa Memoa?
 
-## Menghubungkan ke Firebase & Login Google (Rp 0 Spark Plan)
+Memoa dirancang supaya mencatat dan mengatur rencana harian terasa **tenang, bebas, dan tidak penuh sesak** — tanpa tergantung koneksi internet atau server berbayar.
 
-1. Buka [Firebase Console](https://console.firebase.google.com/) → buat project baru (tetap di **Spark Plan / Gratis Rp 0**, tanpa kartu kredit).
-2. Aktifkan **Authentication → Sign-in method**: nyalakan **Email/Password** dan **Google**.
-3. Aktifkan **Firestore Database** → buat database dalam mode standar/production, lalu salin isi [firestore.rules](firestore.rules) ke tab **Rules** di Firebase Console dan klik **Publish**.
-4. Di **Project Settings → Your apps → Web app (`</>`)**, salin konfigurasi Firebase-nya.
-5. Di folder `memoa/`, salin `.env.example` menjadi `.env.local` lalu isi:
-   - `EXPO_PUBLIC_FIREBASE_API_KEY`, `AUTH_DOMAIN`, `PROJECT_ID`, `STORAGE_BUCKET`, `MESSAGING_SENDER_ID`, `APP_ID`
-   - Untuk Login Google di HP (Expo Go), isi juga `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (ambil dari **Authentication → Sign-in method → Google → Web SDK configuration → Web client ID**).
-6. Restart Expo dengan `npx expo start -c`.
+- **Local-First (Utama di Memori HP):** Semua catatan, tugas, folder, foto, video, dan rekaman suara tersimpan langsung di perangkat menggunakan `AsyncStorage`. Siap dipakai offline kapan saja, termasuk saat sudah dibuild menjadi APK.
+- **Desain Tonal Tanpa Garis Kaku:** Menggunakan palet *Warm Botanical Paper* (Mode Terang) dan *Deep Forest Velvet* (Mode Gelap) dengan hierarki permukaan yang lembut.
+- **Animasi di Setiap Transisi:** Perpindahan layar, indikator tab yang meluncur dengan fisika pegas (*spring*), tombol responsif, progress bar animasi, dan transisi layout yang halus.
+
+---
 
 ## Fitur Utama
 
-- **Backend & Sinkronisasi Penuh**: Daftar akun, masuk (JWT + scrypt), sinkronisasi otomatis profil, folder, tugas, dan memo, serta upload/streaming media (foto, video, audio).
-- **Studio Catatan Mode Dokumen + Kanvas**:
-  - **Mode Dokumen** (default): tampilan catatan vertikal rapi ala aplikasi catatan modern dengan toolbar format menempel di bawah.
-  - **Mode Kanvas Bebas**: geser posisi dan ubah ukuran blok bebas dari handle sudut.
-  - **Elemen Lengkap**: Teks (Bold, Italic, Underline, Strikethrough, Font Sans/Serif/Mono/Round, Ukuran 12–34pt, H1/H2/Body, Perataan, Warna Teks, Stabilo/Highlight), Foto (Galeri/Kamera), Video (Galeri/Rekam), Audio (Rekam + Putar + Waveform), Tabel interaktif (tambah/hapus baris & kolom, header), List (Bullet & Bernomor), Checklist, Coretan SVG (pilihan warna, ketebalan pena, undo), Kutipan, dan Garis Pemisah.
-  - **Kontrol Ukuran Elemen**: Preset lebar cepat (`S / M / L / Full`), penyesuaian tinggi, geser atas/bawah, duplikat, dan hapus.
-  - **Template Cepat**: Rapat, Jurnal, dan Belajar, plus fitur Bagikan/Ekspor teks.
-- **Animasi di Setiap Transisi**: Navigasi layar, perpindahan tab dengan indikator pill meluncur, tombol dengan efek pegas, progress bar halus, dan animasi layout saat menyaring atau menambah elemen.
-- **Palet Warna Matang**: Identitas Warm Paper & Botanical Sage khas Memoa dengan hierarki warna lebih dalam di mode Terang dan Gelap, plus 6 tema kertas memo (Sage, Krem, Persik, Ungu, Langit, Mawar).
+### 1. Studio Catatan Bebas (Dokumen & Kanvas)
+- **Nulis Bebas + Ribbon di Atas:** Langsung mengetik di halaman terbuka tanpa kotak/kapsul yang membatasi, dengan toolbar format dan sisipkan elemen yang menempel rapi di bagian atas.
+- **Tarik Sudut Kanan Bawah & Teks di Samping Media:** Elemen **Foto, Video, Audio, Tabel, Coretan, Checklist, dan Kutipan** memiliki *handle* seret di sudut kanan bawah untuk mengatur lebar dan tinggi secara langsung. Perkecil elemen agar teks bisa ditulis tepat di sampingnya (kiri atau kanan).
+- **Mode Kanvas Bebas:** Opsi berpindah ke papan kanvas bebas untuk memindah posisi dan mengatur ukuran setiap elemen secara leluasa.
+- **Format Teks Lengkap:** **Bold**, *Italic*, Underline, Strikethrough, pilihan font (`Sans`, `Serif`, `Mono`, `Round`), ukuran `12–34pt`, preset `H1 / H2 / Body`, perataan teks, warna teks, serta stabilo (*highlight*).
+- **Elemen Kaya:** Foto (Galeri/Kamera), Video (Galeri/Rekam), Audio (rekam langsung + pemutar), Tabel interaktif (tambah/hapus baris & kolom, header), List (`•` & bernomor), Checklist berprogres, Coretan SVG (pilihan warna, tebal pena, undo), Kutipan, dan Garis Pemisah.
+- **Organisasi & Ekspor:** Folder kustom, tag, sematkan (*pin*), favorit, arsip, 6 tema kertas catatan (*Sage, Krem, Persik, Ungu, Langit, Mawar*), serta bagikan/ekspor teks.
+
+### 2. Planner Tugas & Fokus Harian
+- **Fokus Hari Ini:** Ringkasan progres harian dan langkah terdekat di Beranda.
+- **Manajemen Tugas:** Tanggal rencana lokal, jam tervalidasi, prioritas (*Tinggi / Menengah / Rendah* dengan aksen bar warna), catatan kecil, penanda tugas terlewat, dan filter folder/status.
+
+### 3. Cadangan Cloud Opsional (Google + Firebase)
+- Login Google dan sinkronisasi Firestore bersifat **opsional** — aplikasi tetap berjalan penuh secara lokal tanpa login.
+- Aturan keamanan Firestore sudah disiapkan di [`firestore.rules`](./firestore.rules) (akses khusus pemilik akun + validasi skema).
+
+---
+
+## Tech Stack
+
+| Lapisan | Teknologi |
+| :--- | :--- |
+| **Framework** | Expo SDK `~58` & Expo Router |
+| **UI & Animasi** | React Native `0.88`, `Animated` API, `LayoutAnimation`, `@expo/vector-icons` |
+| **Bahasa** | TypeScript + ESLint (`eslint-config-expo`) |
+| **Penyimpanan Lokal** | `@react-native-async-storage/async-storage` |
+| **Media & Gambar** | `expo-image-picker`, `expo-audio`, `react-native-svg` |
+| **Cloud Opsional** | `firebase` (Auth + Firestore), `expo-auth-session`, `expo-web-browser` |
+
+---
+
+## Menjalankan Secara Lokal
+
+### 1. Instalasi & Jalankan
+```powershell
+npm install
+npx expo start -c
+```
+Scan QR code menggunakan aplikasi **Expo Go** di HP Android/iOS, atau tekan `w` untuk membuka versi Web.
+
+### 2. Mengaktifkan Login Google & Firebase *(Opsional)*
+1. Buat project di [Firebase Console](https://console.firebase.google.com/) (**Spark Plan / Rp 0**).
+2. Aktifkan **Authentication → Sign-in method** (**Google** dan/atau **Email/Password**).
+3. Aktifkan **Firestore Database** dan terapkan isi [`firestore.rules`](./firestore.rules) pada tab **Rules**.
+4. Salin `.env.example` menjadi `.env.local` lalu isi konfigurasi Firebase dan `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
+5. Jalankan ulang dengan `npx expo start -c`.
+
+---
+
+## Build Android APK (EAS)
+
+Konfigurasi build sudah tersedia di [`eas.json`](./eas.json):
+
+```powershell
+npx eas-cli@latest login
+npx eas-cli@latest build --platform android --profile preview
+```
+
+- Profil `preview` menghasilkan file **APK** untuk dipasang langsung di perangkat Android.
+- Profil `production` menghasilkan **AAB** untuk Google Play.
