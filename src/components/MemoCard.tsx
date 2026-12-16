@@ -1,7 +1,9 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useMemoa } from '../context/MemoaContext';
+import { cardElevation, memoColorTone } from '../theme/tokens';
 import { Memo } from '../types';
+import { ScalePressable } from './Motion';
 
 type MemoCardProps = {
   memo: Memo;
@@ -12,91 +14,101 @@ type MemoCardProps = {
 };
 
 export function MemoCard({ memo, compact = false, onPress, onPin, onFavorite }: MemoCardProps) {
-  const { colors, language } = useMemoa();
-  const l = (id: string, en: string) => language === 'en' ? en : id;
-  const completed = memo.checklist.filter((item) => item.completed).length;
-  const checklistTotal = memo.checklist.length;
-  const tags = memo.tags.slice(0, 2);
-  const reminderLabel = memo.reminder === 'tomorrow' ? l('Besok', 'Tomorrow') : memo.reminder === 'week' ? l('Minggu ini', 'This week') : memo.reminder;
-  const accent = memo.color === 'peach'
-    ? `${colors.warning}26`
-    : memo.color === 'lavender'
-      ? '#A88CD426'
-      : memo.color === 'cream'
-        ? colors.surfaceSoft
-        : colors.tag;
+  const { colors, isDark, language } = useMemoa();
+  const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const tone = memoColorTone(memo.color, isDark);
+  const hasMedia = memo.blocks.some((b) => b.type === 'image' || b.type === 'video' || b.type === 'audio' || b.type === 'table');
 
-  return <Pressable
-    onPress={onPress}
-    disabled={!onPress}
-    style={({ pressed }) => [
-      styles.card,
-      compact && styles.cardCompact,
-      { borderColor: colors.border, backgroundColor: colors.surface, opacity: memo.archived ? 0.72 : 1 },
-      pressed && onPress && styles.pressed,
-    ]}
-  >
-    <View style={styles.titleRow}>
-      <View style={[styles.bookIcon, { backgroundColor: accent }]}>
-        <Feather name="book-open" size={15} color={colors.primary} />
+  return (
+    <ScalePressable
+      onPress={onPress}
+      disabled={!onPress}
+      scaleTo={0.985}
+      style={[
+        styles.card,
+        compact && styles.cardCompact,
+        cardElevation(isDark, colors.shadow),
+        {
+          backgroundColor: tone.bg,
+          opacity: memo.archived ? 0.68 : 1,
+        },
+      ]}
+    >
+      <View style={styles.titleRow}>
+        <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+          {memo.title}
+        </Text>
+        <View style={styles.actions}>
+          {onPin && (
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                onPin();
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={memo.pinned ? l('Lepas pin', 'Unpin') : l('Sematkan', 'Pin')}
+            >
+              <MaterialCommunityIcons
+                name={memo.pinned ? 'bookmark' : 'bookmark-outline'}
+                size={18}
+                color={memo.pinned ? colors.primary : colors.muted}
+              />
+            </Pressable>
+          )}
+          {onFavorite && (
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                onFavorite();
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={memo.favorite ? l('Hapus favorit', 'Unfavorite') : l('Favorit', 'Favorite')}
+            >
+              <MaterialCommunityIcons
+                name={memo.favorite ? 'heart' : 'heart-outline'}
+                size={18}
+                color={memo.favorite ? colors.danger : colors.muted}
+              />
+            </Pressable>
+          )}
+        </View>
       </View>
-      <Text numberOfLines={compact ? 1 : 2} style={[styles.title, { color: colors.text }]}>{memo.title}</Text>
-      <View style={styles.actions}>
-        {memo.archived && <MaterialCommunityIcons name="archive-outline" size={18} color={colors.muted} />}
-        {onPin ? <Pressable onPress={(event) => { event.stopPropagation(); onPin(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={memo.pinned ? l('Lepas sematan memo', 'Unpin memo') : l('Sematkan memo', 'Pin memo')}>
-          <MaterialCommunityIcons name={memo.pinned ? 'bookmark' : 'bookmark-outline'} size={20} color={memo.pinned ? colors.primary : colors.muted} />
-        </Pressable> : memo.pinned ? <MaterialCommunityIcons name="bookmark" size={20} color={colors.primary} /> : null}
-        {onFavorite ? <Pressable onPress={(event) => { event.stopPropagation(); onFavorite(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={memo.favorite ? l('Hapus dari favorit', 'Remove from favorites') : l('Tambah ke favorit', 'Add to favorites')}>
-          <MaterialCommunityIcons name={memo.favorite ? 'heart' : 'heart-outline'} size={20} color={memo.favorite ? colors.danger : colors.muted} />
-        </Pressable> : memo.favorite ? <MaterialCommunityIcons name="heart" size={19} color={colors.danger} /> : null}
-      </View>
-    </View>
 
-    <View style={styles.metaRow}>
-      <View style={[styles.folder, { backgroundColor: accent }]}>
-        <Text numberOfLines={1} style={[styles.folderText, { color: colors.text }]}>{memo.folder}</Text>
-      </View>
-      {tags.map((tag) => <View key={tag} style={[styles.tag, { borderColor: colors.border }]}>
-        <Text numberOfLines={1} style={[styles.tagText, { color: colors.muted }]}>#{tag}</Text>
-      </View>)}
-    </View>
+      {!compact && !!memo.excerpt && (
+        <Text numberOfLines={2} style={[styles.excerpt, { color: colors.muted }]}>
+          {memo.excerpt}
+        </Text>
+      )}
 
-    {checklistTotal > 0 && <View style={[styles.checklist, { backgroundColor: colors.surfaceSoft }]}>
-      <MaterialCommunityIcons name={completed === checklistTotal ? 'check-circle' : 'checkbox-marked-outline'} size={14} color={completed === checklistTotal ? colors.success : colors.primary} />
-      <Text style={[styles.checklistText, { color: colors.text }]}>{completed}/{checklistTotal} {l('checklist', 'checklist')}</Text>
-      <View style={[styles.progress, { backgroundColor: colors.border }]}>
-        <View style={[styles.progressFill, { backgroundColor: colors.success, width: `${(completed / checklistTotal) * 100}%` }]} />
+      <View style={styles.footer}>
+        <View style={styles.folderWrap}>
+          <View style={[styles.dot, { backgroundColor: tone.swatch }]} />
+          <Text numberOfLines={1} style={[styles.folderText, { color: colors.muted }]}>{memo.folder}</Text>
+          {hasMedia && <Feather name="paperclip" size={11} color={colors.muted} style={{ marginLeft: 4 }} />}
+        </View>
+        <Text style={[styles.date, { color: colors.muted }]}>{memo.createdAt}</Text>
       </View>
-    </View>}
-
-    {!compact && <Text numberOfLines={3} style={[styles.excerpt, { color: colors.muted }]}>{memo.excerpt}</Text>}
-    <View style={styles.footer}>
-      {reminderLabel ? <View style={styles.reminder}><Feather name="clock" size={11} color={colors.primary} /><Text style={[styles.reminderText, { color: colors.muted }]} numberOfLines={1}>{reminderLabel}</Text></View> : <View />}
-      <Text style={[styles.date, { color: colors.muted }]}>{memo.createdAt}</Text>
-    </View>
-  </Pressable>;
+    </ScalePressable>
+  );
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1.3, borderRadius: 30, padding: 19, marginBottom: 13 },
-  cardCompact: { paddingVertical: 15 },
-  pressed: { transform: [{ scale: 0.99 }], opacity: 0.87 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  bookIcon: { width: 29, height: 29, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '800' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 24 },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 11 },
-  folder: { maxWidth: 112, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4 },
-  folderText: { fontSize: 9, fontWeight: '800' },
-  tag: { maxWidth: 92, borderWidth: 1, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 3 },
-  tagText: { fontSize: 9, fontWeight: '700' },
-  checklist: { marginTop: 11, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  checklistText: { fontSize: 10, fontWeight: '700' },
-  progress: { flex: 1, height: 5, borderRadius: 4, overflow: 'hidden', marginLeft: 2 },
-  progressFill: { height: '100%', borderRadius: 4 },
-  excerpt: { fontSize: 11, lineHeight: 16, marginTop: 11 },
-  footer: { minHeight: 14, marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  reminder: { maxWidth: '65%', flexDirection: 'row', alignItems: 'center', gap: 4 },
-  reminderText: { flexShrink: 1, fontSize: 9, fontWeight: '600' },
-  date: { fontSize: 9, fontWeight: '600', marginLeft: 'auto' },
+  card: {
+    borderRadius: 22,
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    marginBottom: 11,
+  },
+  cardCompact: { paddingVertical: 13 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '800' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  excerpt: { fontSize: 12.5, lineHeight: 19, marginTop: 6 },
+  footer: { marginTop: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  folderWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  folderText: { fontSize: 11, fontWeight: '600' },
+  date: { fontSize: 10.5, fontWeight: '600' },
 });

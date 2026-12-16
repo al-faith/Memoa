@@ -1,5 +1,12 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Sebelum mulai kerja, selalu baca:
+- Kode: `C:\Users\Fenty\OneDrive\Desktop\My Project\Frontend Memoa\memoa`
+- MOC Obsidian: `[[Memoa-frontend/MOC]]`
+- Tasks: `[[Memoa-frontend/tasks/active]]`
+- Architecture: `[[Memoa-frontend/architecture/tech-stack]]`
+- Design System: `[[Memoa-frontend/design-system/tokens]]`
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

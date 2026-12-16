@@ -1,39 +1,42 @@
 # Memoa
 
-Frontend aplikasi pencatatan dan tugas berbasis React Native + Expo Router.
+Aplikasi pencatatan kaya fitur dan planner tugas berbasis **React Native + Expo Router** dengan **Backend mandiri Node.js + SQLite**.
 
-## Jalankan di HP
+## Cara Menjalankan (Backend + Frontend)
 
+### 1. Jalankan Backend (Terminal 1)
+```powershell
+cd backend
+npm start
+```
+Backend berjalan di `http://localhost:4000` (gratis Rp 0, memakai `node:sqlite` bawaan Node.js 24).
+
+### 2. Jalankan Aplikasi di HP / Web (Terminal 2)
 ```powershell
 cd memoa
 npx expo start -c
 ```
+Scan QR code memakai **Expo Go**. Saat di Wi-Fi/hotspot yang sama, Memoa otomatis mendeteksi IP laptop untuk menyambungkan ke backend — atau bisa diatur manual di **Pengaturan → Backend & Sinkronisasi**. Aplikasi juga tetap berjalan lancar dalam **Mode Offline Lokal** walau backend sedang mati.
 
-Scan QR code memakai aplikasi Expo Go. Pada halaman masuk, isi email dan password apa saja atau pilih salah satu ikon metode masuk untuk membuka beranda.
+## Menghubungkan ke Firebase & Login Google (Rp 0 Spark Plan)
 
-## Fitur frontend
+1. Buka [Firebase Console](https://console.firebase.google.com/) → buat project baru (tetap di **Spark Plan / Gratis Rp 0**, tanpa kartu kredit).
+2. Aktifkan **Authentication → Sign-in method**: nyalakan **Email/Password** dan **Google**.
+3. Aktifkan **Firestore Database** → buat database dalam mode standar/production, lalu salin isi [firestore.rules](firestore.rules) ke tab **Rules** di Firebase Console dan klik **Publish**.
+4. Di **Project Settings → Your apps → Web app (`</>`)**, salin konfigurasi Firebase-nya.
+5. Di folder `memoa/`, salin `.env.example` menjadi `.env.local` lalu isi:
+   - `EXPO_PUBLIC_FIREBASE_API_KEY`, `AUTH_DOMAIN`, `PROJECT_ID`, `STORAGE_BUCKET`, `MESSAGING_SENDER_ID`, `APP_ID`
+   - Untuk Login Google di HP (Expo Go), isi juga `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (ambil dari **Authentication → Sign-in method → Google → Web SDK configuration → Web client ID**).
+6. Restart Expo dengan `npx expo start -c`.
 
-- Splash/onboarding dan halaman masuk
-- Sesi demo lokal: onboarding hanya sekali dan akses demo tetap tersimpan di perangkat sampai pengguna keluar
-- Beranda dengan pencarian menyeluruh, fokus harian, progres, serta akses cepat menambah tugas atau memo
-- Planner tugas: tanggal, jam tervalidasi, prioritas, catatan kecil, filter aktif/selesai/semua, pencarian, dan progres harian
-- Ruang memo dengan pencarian isi/label, filter folder, pin, favorit, arsip, dan urutan memo
-- Editor memo lengkap: isi catatan, folder, label, warna, checklist, pengingat lokal, pin, favorit, dan arsip
-- Detail memo interaktif: centang checklist, sematkan, favoritkan, arsipkan, duplikasi, edit, dan hapus
-- Pengelola folder: buat, ubah nama, lihat jumlah memo, dan hapus dengan pemindahan memo yang aman
-- Profil lokal, tema, bahasa, tampilan ringkas, urutan memo, preferensi pengingat lokal, pemulihan data demo, dan hapus data lokal
-- Seluruh perubahan tersimpan lokal di perangkat melalui AsyncStorage
-- Navigasi tab kustom yang responsif terhadap safe-area/gesture navigation serta aksesibel
+## Fitur Utama
 
-Data tersimpan secara lokal di perangkat. Backend, autentikasi sungguhan, sinkronisasi cloud, dan notifikasi sistem sungguhan belum termasuk dalam cakupan frontend; opsi pengingat di aplikasi ini adalah preferensi lokal yang sudah berfungsi pada UI.
-
-## Build Android
-
-Konfigurasi build sudah tersedia di `eas.json`.
-
-```powershell
-npx eas-cli@latest login
-npx eas-cli@latest build --platform android --profile preview
-```
-
-Profil `preview` menghasilkan APK untuk dipasang langsung di Android. Profil `production` menghasilkan AAB untuk Google Play.
+- **Backend & Sinkronisasi Penuh**: Daftar akun, masuk (JWT + scrypt), sinkronisasi otomatis profil, folder, tugas, dan memo, serta upload/streaming media (foto, video, audio).
+- **Studio Catatan Mode Dokumen + Kanvas**:
+  - **Mode Dokumen** (default): tampilan catatan vertikal rapi ala aplikasi catatan modern dengan toolbar format menempel di bawah.
+  - **Mode Kanvas Bebas**: geser posisi dan ubah ukuran blok bebas dari handle sudut.
+  - **Elemen Lengkap**: Teks (Bold, Italic, Underline, Strikethrough, Font Sans/Serif/Mono/Round, Ukuran 12–34pt, H1/H2/Body, Perataan, Warna Teks, Stabilo/Highlight), Foto (Galeri/Kamera), Video (Galeri/Rekam), Audio (Rekam + Putar + Waveform), Tabel interaktif (tambah/hapus baris & kolom, header), List (Bullet & Bernomor), Checklist, Coretan SVG (pilihan warna, ketebalan pena, undo), Kutipan, dan Garis Pemisah.
+  - **Kontrol Ukuran Elemen**: Preset lebar cepat (`S / M / L / Full`), penyesuaian tinggi, geser atas/bawah, duplikat, dan hapus.
+  - **Template Cepat**: Rapat, Jurnal, dan Belajar, plus fitur Bagikan/Ekspor teks.
+- **Animasi di Setiap Transisi**: Navigasi layar, perpindahan tab dengan indikator pill meluncur, tombol dengan efek pegas, progress bar halus, dan animasi layout saat menyaring atau menambah elemen.
+- **Palet Warna Matang**: Identitas Warm Paper & Botanical Sage khas Memoa dengan hierarki warna lebih dalam di mode Terang dan Gelap, plus 6 tema kertas memo (Sage, Krem, Persik, Ungu, Langit, Mawar).

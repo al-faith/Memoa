@@ -1,38 +1,148 @@
-import { Feather } from '@expo/vector-icons';
+import { AntDesign, Feather } from '@expo/vector-icons';
+import * as Google from 'expo-auth-session/providers/google';
+import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '../components/Brand';
+import { FadeSlideIn, ScalePressable } from '../components/Motion';
 import { useMemoa } from '../context/MemoaContext';
-import { copy } from '../i18n';
+import { googleOAuthConfig } from '../services/firebase';
+import { cardElevation } from '../theme/tokens';
+
+WebBrowser.maybeCompleteAuthSession();
 
 export default function Login() {
-  const { colors, language, signIn } = useMemoa();
-  const t = (key: Parameters<typeof copy>[1]) => copy(language, key);
-  const [showPassword, setShowPassword] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const login = () => {
-    if (!email.trim() || !password.trim()) {
-      Alert.alert(t('loginMissingTitle'), t('loginMissingBody'));
-      return;
-    }
+  const {
+    colors,
+    isDark,
+    language,
+    signIn,
+    loginWithGooglePopup,
+    loginWithGoogleToken,
+    firebaseConfigured,
+  } = useMemoa();
+  const l = (id: string, en: string) => (language === 'en' ? en : id);
+
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const hasNativeGoogleClient = Boolean(
+    googleOAuthConfig.webClientId || googleOAuthConfig.androidClientId || googleOAuthConfig.iosClientId,
+  );
+
+  const [request, , promptAsync] = Google.useIdTokenAuthRequest({
+    clientId: googleOAuthConfig.webClientId || 'memoa-placeholder.apps.googleusercontent.com',
+    androidClientId: googleOAuthConfig.androidClientId || undefined,
+    iosClientId: googleOAuthConfig.iosClientId || undefined,
+  });
+
+  const startLocal = () => {
     signIn();
     router.replace('/home');
   };
+
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    if (!firebaseConfigured) {
+      setError(
+        l(
+          'Cadangan Google/Firebase bersifat opsional dan belum diaktifkan. Kamu bisa langsung mulai memakai penyimpanan memori HP di atas.',
+          'Google/Firebase cloud backup is optional and not configured yet. You can start right away using local phone storage above.',
+        ),
+      );
+      return;
+    }
+    if (Platform.OS === 'web') {
+      setGoogleBusy(true);
+      const result = await loginWithGooglePopup();
+      setGoogleBusy(false);
+      if (result.ok) router.replace('/home');
+      else setError(result.error || l('Login Google gagal.', 'Google sign-in failed.'));
+      return;
+    }
+    if (!hasNativeGoogleClient) {
+      setError(
+        l(
+          'Client ID Google belum diisi untuk mode HP. Kamu tetap bisa langsung pakai penyimpanan memori HP.',
+          'Google Client ID is not configured for mobile yet. You can use local phone storage right away.',
+        ),
+      );
+      return;
+    }
+    if (!request) return;
+    setGoogleBusy(true);
+    try {
+      const authResult = await promptAsync();
+      if (authResult.type === 'success' && authResult.params?.id_token) {
+        const result = await loginWithGoogleToken(authResult.params.id_token);
+        if (result.ok) router.replace('/home');
+        else setError(result.error || l('Login Google gagal.', 'Google sign-in failed.'));
+      } else if (authResult.type === 'error') {
+        setError(l('Login Google dibatalkan atau gagal.', 'Google sign-in was canceled or failed.'));
+      }
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
   return (
-    <SafeAreaView style={[styles.page, { backgroundColor: colors.primary }]}>
-      <View style={styles.header}><Brand compact /><Text style={[styles.name, { color: colors.onPrimary }]}>Memoa</Text></View>
-      <View style={[styles.card, { backgroundColor: colors.background }]}>
-        <Text style={[styles.welcome, { color: colors.muted }]}>{t('loginWelcome')}</Text>
-        <Text style={[styles.label, { color: colors.text }]}>{t('email')}</Text>
-        <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.input }]} placeholder={t('emailPlaceholder')} placeholderTextColor={colors.muted} keyboardType="email-address" />
-        <View style={styles.passwordLabel}><Text style={[styles.label, { color: colors.text }]}>{t('password')}</Text><Pressable onPress={() => Alert.alert(t('forgottenTitle'), t('forgottenBody'))}><Text style={[styles.forgot, { color: colors.text }]}>{t('forgot')}</Text></Pressable></View>
-        <View style={[styles.passwordField, { borderColor: colors.border, backgroundColor: colors.input }]}><TextInput value={password} onChangeText={setPassword} secureTextEntry={!showPassword} style={[styles.passwordInput, { color: colors.text }]} placeholder={t('passwordPlaceholder')} placeholderTextColor={colors.muted} /><Pressable onPress={() => setShowPassword(!showPassword)}><Feather name={showPassword ? 'eye' : 'eye-off'} color={colors.muted} size={21} /></Pressable></View>
-        <Pressable onPress={login} style={[styles.loginButton, { backgroundColor: colors.primary }]}><Text style={[styles.loginText, { color: colors.onPrimary }]}>{t('login')}</Text></Pressable>
-        <View style={styles.or}><View style={[styles.line, { backgroundColor: colors.border }]} /><Text style={[styles.orText, { color: colors.muted }]}>{t('orContinue')}</Text><View style={[styles.line, { backgroundColor: colors.border }]} /></View>
-        <View style={styles.options}>{['mail', 'key', 'lock'].map((icon) => <Pressable key={icon} onPress={() => { signIn(); router.replace('/home'); }} style={[styles.option, { borderColor: colors.border }]}><Feather name={icon as 'mail'} color={colors.text} size={22} /></Pressable>)}</View>
+    <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+      <View style={styles.body}>
+        <FadeSlideIn distance={12} style={styles.hero}>
+          <Brand />
+          <Text style={[styles.title, { color: colors.text }]}>Memoa</Text>
+          <Text style={[styles.subtitle, { color: colors.muted }]}>
+            {l(
+              'Semua catatan dan rencanamu tersimpan aman langsung di memori perangkat ini — cepat, pribadi, tanpa butuh internet.',
+              'All your notes and plans stay safely on this device — fast, private, and ready offline.',
+            )}
+          </Text>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={80} distance={14} style={styles.actions}>
+          <ScalePressable
+            onPress={startLocal}
+            style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
+            accessibilityRole="button"
+          >
+            <Feather name="smartphone" size={18} color={colors.onPrimary} />
+            <Text style={[styles.primaryBtnText, { color: colors.onPrimary }]}>
+              {l('Mulai di Perangkat Ini', 'Start on This Device')}
+            </Text>
+          </ScalePressable>
+
+          <ScalePressable
+            disabled={googleBusy}
+            onPress={() => void handleGoogleSignIn()}
+            style={[
+              styles.googleBtn,
+              cardElevation(isDark, colors.shadow),
+              { backgroundColor: colors.surface },
+              googleBusy && { opacity: 0.7 },
+            ]}
+            accessibilityRole="button"
+          >
+            {googleBusy ? (
+              <ActivityIndicator color={colors.primary} size="small" />
+            ) : (
+              <>
+                <AntDesign name="google" size={17} color="#DB4437" />
+                <Text style={[styles.googleBtnText, { color: colors.text }]}>
+                  {l('Masuk dengan Google (Opsional)', 'Sign in with Google (Optional)')}
+                </Text>
+              </>
+            )}
+          </ScalePressable>
+
+          {error && (
+            <View style={[styles.notice, { backgroundColor: colors.surfaceSoft }]}>
+              <Feather name="info" size={15} color={colors.primary} />
+              <Text style={[styles.noticeText, { color: colors.muted }]}>{error}</Text>
+            </View>
+          )}
+        </FadeSlideIn>
       </View>
     </SafeAreaView>
   );
@@ -40,21 +150,15 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 11, padding: 25 },
-  name: { fontSize: 31, fontWeight: '800' },
-  card: { flex: 1, borderTopLeftRadius: 46, borderTopRightRadius: 46, paddingHorizontal: 22, paddingTop: 33 },
-  welcome: { textAlign: 'center', fontSize: 16, fontWeight: '600', marginBottom: 44 },
-  label: { fontSize: 16, fontWeight: '700', margin: 4 },
-  input: { height: 49, borderWidth: 1, borderRadius: 26, paddingHorizontal: 26, fontSize: 15, marginBottom: 26 },
-  passwordLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  forgot: { fontSize: 12, fontWeight: '600' },
-  passwordField: { height: 49, borderWidth: 1, borderRadius: 26, paddingHorizontal: 26, flexDirection: 'row', alignItems: 'center' },
-  passwordInput: { flex: 1, fontSize: 15 },
-  loginButton: { alignSelf: 'center', marginTop: 'auto', width: 145, height: 50, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
-  loginText: { fontSize: 17, fontWeight: '800' },
-  or: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 27 },
-  line: { height: 1, flex: 1 },
-  orText: { fontSize: 10 },
-  options: { flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 22, marginBottom: 20 },
-  option: { height: 45, width: 45, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  body: { flex: 1, paddingHorizontal: 28, justifyContent: 'space-between', paddingVertical: 40 },
+  hero: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 34, fontWeight: '800', marginTop: 18, letterSpacing: -0.5 },
+  subtitle: { fontSize: 14, lineHeight: 22, textAlign: 'center', marginTop: 12, maxWidth: 300, fontWeight: '500' },
+  actions: { gap: 12 },
+  primaryBtn: { height: 54, borderRadius: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  primaryBtnText: { fontSize: 15, fontWeight: '800' },
+  googleBtn: { height: 52, borderRadius: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  googleBtnText: { fontSize: 13.5, fontWeight: '700' },
+  notice: { borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginTop: 4 },
+  noticeText: { flex: 1, fontSize: 11.5, lineHeight: 17, fontWeight: '500' },
 });

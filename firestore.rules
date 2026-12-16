@@ -1,0 +1,119 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structure:
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth request.auth.uid)
+// Fields (strictly allowed keys only):
+//   - profile: map (required) - User profile information (contains PII; owner-only access)
+//       - name: string (required, 1..100 chars)
+//       - email: string (required, valid email format, <= 254 chars)
+//       - initials: string (required, 1..4 chars)
+//   - folders: list (required, max 50 folder maps) - User's memo folders
+//   - tasks: list (required, max 500 task maps) - User's tasks
+//   - memos: list (required, max 500 memo maps) - User's rich-block memos
+//   - updatedAt: number (required, positive epoch millis) - Last workspace sync timestamp
+//
+// Note: Firestore Security Rules (CEL) does not support iterating over arbitrary-length
+// lists to validate individual elements inside `folders`, `tasks`, and `memos`.
+// List type and cardinality limits are enforced here alongside Firestore's 1 MiB
+// document size limit. If per-item server-side validation is needed in the future,
+// migrate `folders`, `tasks`, and `memos` to owner-scoped subcollections.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that a map contains all required keys
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that a map contains only allowed keys (prevents schema pollution)
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate string type and length bounds (prevents DoS / 1MB string attacks)
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    // Validate email format and RFC max length
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validate list type and maximum element count
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidProfile(profile) {
+      return profile is map &&
+        hasOnlyAllowedFields(profile, ['name', 'email', 'initials']) &&
+        hasRequiredFields(profile, ['name', 'email', 'initials']) &&
+        isValidString(profile.name, 1, 100) &&
+        isValidEmail(profile.email) &&
+        isValidString(profile.initials, 1, 4);
+    }
+
+    function isValidUserWorkspace(data) {
+      return hasOnlyAllowedFields(data, ['profile', 'folders', 'tasks', 'memos', 'updatedAt']) &&
+        hasRequiredFields(data, ['profile', 'folders', 'tasks', 'memos', 'updatedAt']) &&
+        isValidProfile(data.profile) &&
+        isValidList(data.folders, 50) &&
+        isValidList(data.tasks, 500) &&
+        isValidList(data.memos, 500) &&
+        data.updatedAt is number &&
+        data.updatedAt > 0;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User's private synced workspace (contains PII — strictly owner-only)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserWorkspace(request.resource.data);
+      allow update: if isOwner(userId) && isValidUserWorkspace(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -3,16 +3,19 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FadeSlideIn, ScalePressable } from '../components/Motion';
 import { useMemoa } from '../context/MemoaContext';
 import { MemoColor, MemoFolder } from '../types';
 
 type EditorState = { mode: 'add' | 'rename'; folder?: MemoFolder } | null;
 
 const colorOptions: { value: MemoColor; label: string; swatch: string }[] = [
-  { value: 'sage', label: 'Hijau', swatch: '#719780' },
-  { value: 'cream', label: 'Krem', swatch: '#D8C7A6' },
-  { value: 'peach', label: 'Persik', swatch: '#D88E73' },
-  { value: 'lavender', label: 'Ungu', swatch: '#998EBA' },
+  { value: 'sage', label: 'Hijau', swatch: '#5A816A' },
+  { value: 'cream', label: 'Krem', swatch: '#C9B382' },
+  { value: 'peach', label: 'Persik', swatch: '#D68A59' },
+  { value: 'lavender', label: 'Ungu', swatch: '#8B79B0' },
+  { value: 'sky', label: 'Langit', swatch: '#5C8299' },
+  { value: 'rose', label: 'Mawar', swatch: '#C46D7E' },
 ];
 
 export default function FoldersScreen() {
@@ -39,9 +42,9 @@ export default function FoldersScreen() {
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={[styles.subtitle, { color: colors.muted }]}>{l('Atur ruang untuk ide, catatan, dan cerita yang ingin kamu simpan.', 'Organize the space for ideas, notes, and stories you want to keep.')}</Text>
       <View style={styles.grid}>
-        {folders.map((folder) => <FolderCard key={folder.id} folder={folder} count={totalByFolder.get(folder.name) ?? 0} onRename={() => setEditor({ mode: 'rename', folder })} onDelete={() => confirmDelete(folder)} colors={colors} language={language} />)}
+        {folders.map((folder, idx) => <FadeSlideIn key={folder.id} delay={Math.min(idx * 40, 200)} distance={8} style={styles.folderCardWrap}><FolderCard folder={folder} count={totalByFolder.get(folder.name) ?? 0} onRename={() => setEditor({ mode: 'rename', folder })} onDelete={() => confirmDelete(folder)} colors={colors} language={language} /></FadeSlideIn>)}
       </View>
-      <Pressable onPress={() => setEditor({ mode: 'add' })} style={[styles.addCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={[styles.addCircle, { backgroundColor: colors.tag }]}><Feather name="plus" size={21} color={colors.primary} /></View><View><Text style={[styles.addTitle, { color: colors.text }]}>{l('Folder baru', 'New folder')}</Text><Text style={[styles.addCaption, { color: colors.muted }]}>{l('Buat ruang yang sesuai dengan caramu berpikir.', 'Create a space that fits the way you think.')}</Text></View></Pressable>
+      <ScalePressable onPress={() => setEditor({ mode: 'add' })} style={[styles.addCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={[styles.addCircle, { backgroundColor: colors.tag }]}><Feather name="plus" size={21} color={colors.primary} /></View><View><Text style={[styles.addTitle, { color: colors.text }]}>{l('Folder baru', 'New folder')}</Text><Text style={[styles.addCaption, { color: colors.muted }]}>{l('Buat ruang yang sesuai dengan caramu berpikir.', 'Create a space that fits the way you think.')}</Text></View></ScalePressable>
     </ScrollView>
     <FolderEditor editor={editor} onClose={() => setEditor(null)} onSave={(name, color) => {
       if (editor?.mode === 'add') {
@@ -100,7 +103,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 30, paddingTop: 11, paddingBottom: 46 },
   subtitle: { fontSize: 12, lineHeight: 18, marginBottom: 20, maxWidth: 310 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  folderCard: { width: '47.9%', minHeight: 172, borderWidth: 1.2, borderRadius: 25, padding: 14 },
+  folderCardWrap: { width: '47.9%' },
+  folderCard: { width: '100%', minHeight: 172, borderWidth: 1.2, borderRadius: 25, padding: 14 },
   folderIcon: { width: 42, height: 42, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   folderName: { fontSize: 15, fontWeight: '800', marginTop: 13 },
   folderCount: { fontSize: 10, fontWeight: '600', marginTop: 3 },

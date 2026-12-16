@@ -4,22 +4,22 @@
     "slug": "memoa",
     "scheme": "memoa",
     "description": "Memoa, satu ruang tenang untuk semua catatan dan rencanamu.",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/memoa-app-icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fattan.memoa",
-      "buildNumber": "4"
+      "buildNumber": "5"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#FFFCF7",
+        "backgroundColor": "#F4EFE6",
         "foregroundImage": "./assets/memoa-splash-icon.png"
       },
       "package": "com.fattan.memoa",
-      "versionCode": 4,
+      "versionCode": 5,
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -30,17 +30,33 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFFCF7",
+          "backgroundColor": "#F4EFE6",
           "image": "./assets/memoa-splash-icon.png",
           "imageWidth": 180,
           "resizeMode": "contain",
           "dark": {
-            "backgroundColor": "#14231B",
+            "backgroundColor": "#0D1511",
             "image": "./assets/memoa-splash-icon.png"
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Izinkan Memoa mengakses galeri untuk menambahkan gambar ke catatan.",
+          "cameraPermission": "Izinkan Memoa menggunakan kamera untuk menambahkan foto ke catatan.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Izinkan Memoa menggunakan mikrofon untuk merekam catatan suara.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ]
     ],
     "extra": {
       "router": {
