@@ -193,12 +193,6 @@ export type MemoPreferences = {
   compact: boolean;
 };
 
-export type NotificationPreferences = {
-  reminders: boolean;
-  dailyReview: boolean;
-  quietHours: boolean;
-};
-
 export type UserProfile = {
   name: string;
   email: string;

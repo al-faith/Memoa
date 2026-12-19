@@ -1,10 +1,11 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FadeSlideIn, ScalePressable } from '../components/Motion';
 import { AppLanguage, ThemePreference, useMemoa } from '../context/MemoaContext';
 import { cardElevation } from '../theme/tokens';
+import { showAlert } from '../utils/alert';
 
 type MemoSort = 'newest' | 'oldest' | 'title';
 
@@ -35,19 +36,19 @@ export default function SettingsScreen() {
     setThemePreference,
     profile,
     memoPreferences,
-    notificationPreferences,
     updateMemoPreferences,
-    updateNotificationPreferences,
     restoreDemoData,
     clearLocalData,
     syncNow,
     firebaseUid,
+    authToken,
   } = useMemoa();
 
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const cloudConnected = Boolean(firebaseUid || authToken);
 
   const confirmRestore = () =>
-    Alert.alert(
+    showAlert(
       l('Pulihkan data contoh?', 'Restore sample data?'),
       l('Memo dan tugas contoh akan menggantikan data saat ini.', 'Sample memos and tasks will replace the current data.'),
       [
@@ -56,7 +57,7 @@ export default function SettingsScreen() {
       ],
     );
   const confirmClear = () =>
-    Alert.alert(
+    showAlert(
       l('Hapus data lokal?', 'Clear local data?'),
       l('Semua memo dan tugas di memori HP ini akan dihapus. Tindakan ini tidak bisa dibatalkan.', 'All memos and tasks on this device will be deleted. This cannot be undone.'),
       [
@@ -68,7 +69,7 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <View style={styles.topbar}>
-        <ScalePressable onPress={() => router.back()} style={[styles.back, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={l('Kembali', 'Back')}>
+        <ScalePressable onPress={() => router.back()} style={[styles.back, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={l('Kembali', 'Back')}>
           <Feather name="arrow-left" size={19} color={colors.text} />
         </ScalePressable>
         <Text style={[styles.title, { color: colors.text }]}>{l('Pengaturan', 'Settings')}</Text>
@@ -77,13 +78,13 @@ export default function SettingsScreen() {
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <FadeSlideIn distance={6}>
-          <ScalePressable onPress={() => router.push('/profile-form')} style={[styles.profile, { backgroundColor: colors.primary }]}>
+          <ScalePressable onPress={() => router.push('/profile-form')} style={[styles.profile, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={l('Ubah profil', 'Edit profile')}>
             <View style={[styles.avatar, { backgroundColor: colors.surface }]}>
-              <Text style={[styles.avatarText, { color: colors.primaryStrong }]}>{profile.initials}</Text>
+              <Text style={[styles.avatarText, { color: colors.primaryStrong }]}>{profile.initials || 'M'}</Text>
             </View>
             <View style={styles.profileCopy}>
-              <Text style={[styles.profileName, { color: colors.onPrimary }]}>{profile.name}</Text>
-              <Text style={[styles.profileEmail, { color: colors.onPrimary }]} numberOfLines={1}>{profile.email}</Text>
+              <Text style={[styles.profileName, { color: colors.onPrimary }]} numberOfLines={1}>{profile.name || l('Belum ada nama', 'No name yet')}</Text>
+              <Text style={[styles.profileEmail, { color: colors.onPrimary }]} numberOfLines={1}>{profile.email || l('Atur profilmu', 'Set up your profile')}</Text>
             </View>
             <Feather name="edit-3" size={17} color={colors.onPrimary} />
           </ScalePressable>
@@ -134,28 +135,25 @@ export default function SettingsScreen() {
             <Divider colors={colors} />
             <ActionRow
               icon="cloud"
-              title={firebaseUid ? l('Cadangkan ke Google sekarang', 'Back up to Google now') : l('Cadangan Google (Opsional)', 'Google Backup (Optional)')}
+              title={
+                cloudConnected
+                  ? l('Cadangkan sekarang', 'Back up now')
+                  : l('Cadangan Cloud (Opsional)', 'Cloud Backup (Optional)')
+              }
               detail={
                 firebaseUid
                   ? l('Terhubung dengan akun Google via Firebase.', 'Connected with Google via Firebase.')
-                  : l('Opsional — masuk lewat Google di halaman Login jika ingin cadangan cloud.', 'Optional — sign in with Google on the Login screen for cloud backup.')
+                  : authToken
+                    ? l('Terhubung dengan server Memoa.', 'Connected to the Memoa server.')
+                    : l('Opsional — masuk lewat Login jika ingin cadangan cloud.', 'Optional — sign in from the Login screen for cloud backup.')
               }
-              onPress={() => (firebaseUid ? void syncNow() : router.push('/login'))}
+              onPress={() => (cloudConnected ? void syncNow() : router.push('/login'))}
               colors={colors}
             />
           </SettingCard>
         </FadeSlideIn>
 
         <FadeSlideIn delay={140} distance={6}>
-          <SectionTitle label={l('Pengingat', 'Reminders')} colors={colors} />
-          <SettingCard colors={colors} isDark={isDark}>
-            <SwitchRow icon="bell" label={l('Pengingat memo', 'Note reminders')} description={l('Tandai pengingat saat menulis.', 'Show reminders while writing.')} value={notificationPreferences.reminders} onValueChange={(reminders) => updateNotificationPreferences({ reminders })} colors={colors} />
-            <Divider colors={colors} />
-            <SwitchRow icon="moon" label={l('Jam tenang', 'Quiet hours')} description={l('Simpan waktu fokus tanpa gangguan.', 'Save a distraction-free period.')} value={notificationPreferences.quietHours} onValueChange={(quietHours) => updateNotificationPreferences({ quietHours })} colors={colors} />
-          </SettingCard>
-        </FadeSlideIn>
-
-        <FadeSlideIn delay={165} distance={6}>
           <SectionTitle label={l('Data perangkat', 'Device data')} colors={colors} />
           <SettingCard colors={colors} isDark={isDark}>
             <ActionRow icon="refresh-cw" title={l('Pulihkan data contoh', 'Restore sample data')} detail={l('Kembalikan contoh memo, tugas, dan folder.', 'Bring back sample notes, tasks, and folders.')} onPress={confirmRestore} colors={colors} />
@@ -194,7 +192,7 @@ function ChoiceRow<T extends string>({ selected, options, onSelect, colors, lang
   return (
     <View style={[styles.choiceRow, { backgroundColor: colors.surfaceSoft }]}>
       {options.map((option) => (
-        <Pressable key={option.value} onPress={() => onSelect(option.value)} style={[styles.choice, selected === option.value && { backgroundColor: colors.primary }]}>
+        <Pressable key={option.value} onPress={() => onSelect(option.value)} accessibilityRole="button" accessibilityState={{ selected: selected === option.value }} style={[styles.choice, selected === option.value && { backgroundColor: colors.primary }]}>
           <Text numberOfLines={1} style={[styles.choiceText, { color: selected === option.value ? colors.onPrimary : colors.text }]}>
             {language === 'en' ? option.en : option.id}
           </Text>
@@ -224,7 +222,7 @@ function SwitchRow({ icon, label, description, value, onValueChange, colors }: {
 function ActionRow({ icon, title, detail, onPress, colors, destructive = false }: { icon: React.ComponentProps<typeof Feather>['name']; title: string; detail: string; onPress: () => void; colors: ReturnType<typeof useMemoa>['colors']; destructive?: boolean }) {
   const tone = destructive ? colors.danger : colors.primary;
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}>
       <View style={[styles.smallIcon, { backgroundColor: destructive ? `${colors.danger}1C` : colors.tag }]}><Feather name={icon} size={15} color={tone} /></View>
       <View style={styles.switchCopy}>
         <Text style={[styles.switchTitle, { color: destructive ? colors.danger : colors.text }]}>{title}</Text>

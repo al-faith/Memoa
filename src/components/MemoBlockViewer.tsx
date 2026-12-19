@@ -2,6 +2,7 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { createElement } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useMemoa } from '../context/MemoaContext';
 import type { ThemeColors } from '../theme/tokens';
 import type {
   MemoAudioBlock,
@@ -16,7 +17,7 @@ import type {
   MemoTextBlock,
   MemoVideoBlock,
 } from '../types';
-import { resolveFontFamily } from '../utils/memoBlocks';
+import { DRAWING_VIEWBOX_HEIGHT, DRAWING_VIEWBOX_WIDTH, drawingPathFromPoints, resolveFontFamily } from '../utils/memoBlocks';
 import { AnimatedProgressBar, FadeSlideIn } from './Motion';
 
 export type MemoBlockViewerProps = {
@@ -29,6 +30,7 @@ export type MemoBlockViewerProps = {
 
 export function MemoBlockViewer({ blocks, colors, language, onToggleTaskItem, onAudioPlay }: MemoBlockViewerProps) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const { mediaUri } = useMemoa();
 
   if (!blocks.length) return null;
 
@@ -42,7 +44,7 @@ export function MemoBlockViewer({ blocks, colors, language, onToggleTaskItem, on
             {hasSideText ? (
               <View style={[styles.sideRow, block.wrap === 'right' && styles.sideRowReverse]}>
                 <View style={{ width: `${Math.min(68, widthPct)}%` }}>
-                  {renderBlock(block, colors, l, onToggleTaskItem, onAudioPlay)}
+                  {renderBlock(block, colors, l, mediaUri, onToggleTaskItem, onAudioPlay)}
                 </View>
                 <View style={styles.sideCopyCol}>
                   <Text style={[styles.sideCopyText, { color: colors.text }]}>{block.sideText || ''}</Text>
@@ -50,7 +52,7 @@ export function MemoBlockViewer({ blocks, colors, language, onToggleTaskItem, on
               </View>
             ) : (
               <View style={{ width: `${widthPct}%`, alignSelf: widthPct < 98 ? 'center' : 'stretch' }}>
-                {renderBlock(block, colors, l, onToggleTaskItem, onAudioPlay)}
+                {renderBlock(block, colors, l, mediaUri, onToggleTaskItem, onAudioPlay)}
               </View>
             )}
           </FadeSlideIn>
@@ -64,6 +66,7 @@ function renderBlock(
   block: MemoBlock,
   colors: ThemeColors,
   l: (id: string, en: string) => string,
+  mediaUri: <T extends string | null | undefined>(uri: T) => T,
   onToggleTaskItem?: (blockId: string, itemId: string) => void,
   onAudioPlay?: (blockId: string, uri: string) => void,
 ) {
@@ -75,11 +78,11 @@ function renderBlock(
     case 'table':
       return <TableBlock block={block} colors={colors} />;
     case 'image':
-      return <ImageBlock block={block} colors={colors} l={l} />;
+      return <ImageBlock block={block} colors={colors} l={l} mediaUri={mediaUri} />;
     case 'video':
-      return <VideoBlock block={block} colors={colors} l={l} />;
+      return <VideoBlock block={block} colors={colors} l={l} mediaUri={mediaUri} />;
     case 'audio':
-      return <AudioBlock block={block} colors={colors} l={l} onPlay={onAudioPlay} />;
+      return <AudioBlock block={block} colors={colors} l={l} mediaUri={mediaUri} onPlay={onAudioPlay} />;
     case 'drawing':
       return <DrawingBlock block={block} colors={colors} l={l} />;
     case 'task':
@@ -185,12 +188,12 @@ function TableBlock({ block, colors }: { block: MemoTableBlock; colors: ThemeCol
   );
 }
 
-function ImageBlock({ block, colors, l }: { block: MemoImageBlock; colors: ThemeColors; l: (id: string, en: string) => string }) {
+function ImageBlock({ block, colors, l, mediaUri }: { block: MemoImageBlock; colors: ThemeColors; l: (id: string, en: string) => string; mediaUri: <T extends string | null | undefined>(uri: T) => T }) {
   return (
     <View style={[styles.mediaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={[styles.mediaPreview, { height: Math.max(170, Math.min(360, block.height || 220)), backgroundColor: colors.tag }]}>
         {block.uri ? (
-          <Image source={{ uri: block.uri }} resizeMode="cover" style={styles.mediaImage} accessibilityLabel={block.caption || l('Foto dalam catatan', 'Photo in note')} />
+          <Image source={{ uri: mediaUri(block.uri) || block.uri }} resizeMode="cover" style={styles.mediaImage} accessibilityLabel={block.caption || l('Foto dalam catatan', 'Photo in note')} />
         ) : (
           <>
             <Feather name="image" size={30} color={colors.primary} />
@@ -203,17 +206,18 @@ function ImageBlock({ block, colors, l }: { block: MemoImageBlock; colors: Theme
   );
 }
 
-function VideoBlock({ block, colors, l }: { block: MemoVideoBlock; colors: ThemeColors; l: (id: string, en: string) => string }) {
+function VideoBlock({ block, colors, l, mediaUri }: { block: MemoVideoBlock; colors: ThemeColors; l: (id: string, en: string) => string; mediaUri: <T extends string | null | undefined>(uri: T) => T }) {
+  const displayUri = mediaUri(block.uri) || block.uri;
   return (
     <View style={[styles.mediaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       {block.uri ? (
         Platform.OS === 'web' ? (
           <View style={[styles.mediaPreview, { height: 220, backgroundColor: '#0E1712' }]}>
-            {createElement('video', { src: block.uri, controls: true, playsInline: true, style: { width: '100%', height: '100%', objectFit: 'contain' } })}
+            {createElement('video', { src: displayUri || block.uri, controls: true, playsInline: true, style: { width: '100%', height: '100%', objectFit: 'contain' } })}
           </View>
         ) : (
           <Pressable
-            onPress={() => block.uri && Linking.openURL(block.uri).catch(() => undefined)}
+            onPress={() => displayUri && Linking.openURL(displayUri).catch(() => undefined)}
             style={[styles.mediaPreview, { height: 190, backgroundColor: colors.primaryStrong }]}
           >
             <View style={[styles.videoPlayBtn, { backgroundColor: colors.surface }]}>
@@ -233,7 +237,7 @@ function VideoBlock({ block, colors, l }: { block: MemoVideoBlock; colors: Theme
   );
 }
 
-function AudioBlock({ block, colors, l, onPlay }: { block: MemoAudioBlock; colors: ThemeColors; l: (id: string, en: string) => string; onPlay?: (blockId: string, uri: string) => void }) {
+function AudioBlock({ block, colors, l, mediaUri, onPlay }: { block: MemoAudioBlock; colors: ThemeColors; l: (id: string, en: string) => string; mediaUri: <T extends string | null | undefined>(uri: T) => T; onPlay?: (blockId: string, uri: string) => void }) {
   const duration =
     typeof block.durationMillis === 'number' && block.durationMillis > 0
       ? `${Math.floor(block.durationMillis / 60000)}:${String(Math.floor((block.durationMillis % 60000) / 1000)).padStart(2, '0')}`
@@ -242,7 +246,10 @@ function AudioBlock({ block, colors, l, onPlay }: { block: MemoAudioBlock; color
   return (
     <Pressable
       disabled={!canPlay}
-      onPress={() => block.uri && onPlay?.(block.id, block.uri)}
+      onPress={() => {
+        const uri = mediaUri(block.uri) || block.uri;
+        if (uri) onPlay?.(block.id, uri);
+      }}
       accessibilityRole={canPlay ? 'button' : undefined}
       style={({ pressed }) => [styles.audioCard, { backgroundColor: colors.surface, borderColor: colors.border }, pressed && canPlay && styles.pressed]}
     >
@@ -273,11 +280,11 @@ function DrawingBlock({ block, colors, l }: { block: MemoDrawingBlock; colors: T
       </View>
       <View style={[styles.paper, { borderColor: colors.border, backgroundColor: colors.input }]}>
         {strokes.length ? (
-          <Svg width="100%" height="164" viewBox="0 0 320 164">
+          <Svg width="100%" height="164" viewBox={`0 0 ${DRAWING_VIEWBOX_WIDTH} ${DRAWING_VIEWBOX_HEIGHT}`} preserveAspectRatio="none">
             {strokes.map((stroke, index) => (
               <Path
                 key={stroke.id || index}
-                d={pathFromPoints(stroke.points ?? [])}
+                d={drawingPathFromPoints(stroke.points ?? [])}
                 fill="none"
                 stroke={stroke.color || block.color || colors.primary}
                 strokeWidth={stroke.width || 3}
@@ -335,11 +342,6 @@ function QuoteBlock({ block, colors }: { block: MemoQuoteBlock; colors: ThemeCol
 
 function DividerBlock({ block, colors }: { block: MemoDividerBlock; colors: ThemeColors }) {
   return <View style={{ marginVertical: 6, borderTopWidth: 1.5, borderColor: colors.border, borderStyle: block.lineStyle === 'dashed' ? 'dashed' : 'solid' }} />;
-}
-
-function pathFromPoints(points: { x: number; y: number }[]) {
-  if (!points.length) return '';
-  return points.reduce((path, point, index) => `${path}${index ? ' L' : 'M'} ${point.x} ${point.y}`, '');
 }
 
 const styles = StyleSheet.create({

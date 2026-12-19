@@ -1,17 +1,21 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
+import * as FirebaseAuth from 'firebase/auth';
 import {
   Auth,
   GoogleAuthProvider,
   User,
   createUserWithEmailAndPassword,
   getAuth,
+  initializeAuth,
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { Firestore, doc, getDoc, getFirestore, onSnapshot, setDoc } from 'firebase/firestore';
+import { Firestore, doc, getDoc, getFirestore, setDoc } from 'firebase/firestore';
+import { Platform } from 'react-native';
 import type { Memo, MemoFolder, Task, UserProfile } from '../types';
 
 export type FirebaseWorkspaceSnapshot = {
@@ -52,10 +56,28 @@ export function getFirebaseApp(): FirebaseApp | null {
   return cachedApp;
 }
 
+type ReactNativeAuthModule = typeof FirebaseAuth & {
+  getReactNativePersistence?: (storage: typeof AsyncStorage) => FirebaseAuth.Persistence;
+};
+
 export function getFirebaseAuth(): Auth | null {
   const app = getFirebaseApp();
   if (!app) return null;
-  if (!cachedAuth) cachedAuth = getAuth(app);
+  if (cachedAuth) return cachedAuth;
+  if (Platform.OS !== 'web') {
+    const authModule = FirebaseAuth as ReactNativeAuthModule;
+    if (authModule.getReactNativePersistence) {
+      try {
+        cachedAuth = initializeAuth(app, {
+          persistence: authModule.getReactNativePersistence(AsyncStorage),
+        });
+        return cachedAuth;
+      } catch {
+        // Auth already initialized for this app; fall back to getAuth below.
+      }
+    }
+  }
+  cachedAuth = getAuth(app);
   return cachedAuth;
 }
 
@@ -76,6 +98,28 @@ export function profileFromFirebaseUser(user: User): UserProfile {
   const name = user.displayName?.trim() || user.email?.split('@')[0] || 'Memoa';
   const email = user.email?.trim() || '';
   return { name, email, initials: initialsFromUser(name) };
+}
+
+export function firebaseErrorMessage(error: unknown, language: 'id' | 'en'): string {
+  const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : '';
+  const en = language === 'en';
+  const map: Record<string, { id: string; en: string }> = {
+    'auth/invalid-credential': { id: 'Email atau kata sandi tidak cocok.', en: 'Email or password is incorrect.' },
+    'auth/wrong-password': { id: 'Kata sandi tidak cocok.', en: 'Incorrect password.' },
+    'auth/user-not-found': { id: 'Akun dengan email ini tidak ditemukan.', en: 'No account found with this email.' },
+    'auth/email-already-in-use': { id: 'Email ini sudah terdaftar. Silakan masuk.', en: 'This email is already registered. Please sign in.' },
+    'auth/invalid-email': { id: 'Format email tidak valid.', en: 'That email address is not valid.' },
+    'auth/weak-password': { id: 'Kata sandi minimal 6 karakter.', en: 'Password must be at least 6 characters.' },
+    'auth/too-many-requests': { id: 'Terlalu banyak percobaan. Coba lagi beberapa saat.', en: 'Too many attempts. Please try again later.' },
+    'auth/network-request-failed': { id: 'Koneksi jaringan bermasalah. Coba lagi.', en: 'Network error. Please try again.' },
+    'auth/popup-closed-by-user': { id: 'Jendela masuk Google ditutup.', en: 'Google sign-in window was closed.' },
+    'auth/cancelled-popup-request': { id: 'Login Google dibatalkan.', en: 'Google sign-in was cancelled.' },
+    'auth/operation-not-allowed': { id: 'Metode masuk ini belum diaktifkan di Firebase.', en: 'This sign-in method is not enabled in Firebase.' },
+  };
+  const mapped = map[code];
+  if (mapped) return en ? mapped.en : mapped.id;
+  if (error instanceof Error && error.message) return error.message;
+  return en ? 'Firebase request failed.' : 'Permintaan Firebase gagal.';
 }
 
 /** Strips `undefined` recursively because Firestore rejects `undefined` field values. */
@@ -123,6 +167,12 @@ export async function firebaseSignOut(): Promise<void> {
   await signOut(auth);
 }
 
+export async function firebaseUpdateDisplayName(name: string): Promise<void> {
+  const auth = getFirebaseAuth();
+  if (!auth?.currentUser) return;
+  await updateProfile(auth.currentUser, { displayName: name });
+}
+
 export async function firebasePullUserData(uid: string): Promise<FirebaseWorkspaceSnapshot | null> {
   const db = getFirebaseDb();
   if (!db) return null;
@@ -144,17 +194,4 @@ export async function firebasePushUserData(uid: string, payload: Omit<FirebaseWo
   });
   await setDoc(doc(db, 'users', uid), clean, { merge: true });
   return updatedAt;
-}
-
-export function firebaseSubscribeUserData(
-  uid: string,
-  onSnapshotData: (data: FirebaseWorkspaceSnapshot) => void,
-): () => void {
-  const db = getFirebaseDb();
-  if (!db) return () => undefined;
-  return onSnapshot(doc(db, 'users', uid), (snap) => {
-    if (snap.exists()) {
-      onSnapshotData(snap.data() as FirebaseWorkspaceSnapshot);
-    }
-  });
 }

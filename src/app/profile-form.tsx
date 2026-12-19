@@ -23,7 +23,7 @@ export default function ProfileFormScreen() {
   return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
     <KeyboardAvoidingView style={styles.page} behavior={Platform.select({ ios: 'padding', default: undefined })}>
       <View style={styles.topbar}>
-        <Pressable onPress={() => router.back()} style={[styles.iconButton, { borderColor: colors.border }]} accessibilityLabel={l('Kembali', 'Back')}><Feather name="arrow-left" size={20} color={colors.text} /></Pressable>
+        <Pressable onPress={() => router.back()} style={[styles.iconButton, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel={l('Kembali', 'Back')}><Feather name="arrow-left" size={20} color={colors.text} /></Pressable>
         <Text style={[styles.title, { color: colors.text }]}>{l('Edit profil', 'Edit profile')}</Text>
         <View style={styles.iconButton} />
       </View>
@@ -34,10 +34,10 @@ export default function ProfileFormScreen() {
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Field label={l('Nama', 'Name')} value={name} onChangeText={setName} placeholder={l('Tulis namamu', 'Enter your name')} colors={colors} autoCapitalize="words" />
           <Field label={l('Email', 'Email')} value={email} onChangeText={setEmail} placeholder={l('nama@email.com', 'name@email.com')} colors={colors} keyboardType="email-address" autoCapitalize="none" />
-          <Field label={l('Inisial', 'Initials')} value={initials} onChangeText={(value) => setInitials(value.slice(0, 2).toUpperCase())} placeholder="F" colors={colors} autoCapitalize="characters" maxLength={2} />
+          <Field label={l('Inisial', 'Initials')} value={initials} onChangeText={(value) => setInitials(value.slice(0, 2).toUpperCase())} placeholder="M" colors={colors} autoCapitalize="characters" maxLength={2} />
         </View>
       </ScrollView>
-      <View style={styles.footer}><Pressable onPress={() => router.back()} style={styles.cancel}><Text style={[styles.cancelText, { color: colors.text }]}>{l('Batal', 'Cancel')}</Text></Pressable><Pressable onPress={save} style={[styles.save, { backgroundColor: name.trim() ? colors.primary : colors.border }]} disabled={!name.trim()}><Text style={[styles.saveText, { color: colors.onPrimary }]}>{l('Simpan', 'Save')}</Text></Pressable></View>
+      <View style={styles.footer}><Pressable onPress={() => router.back()} style={styles.cancel} accessibilityRole="button"><Text style={[styles.cancelText, { color: colors.text }]}>{l('Batal', 'Cancel')}</Text></Pressable><Pressable onPress={save} style={[styles.save, { backgroundColor: name.trim() ? colors.primary : colors.border }]} disabled={!name.trim()} accessibilityRole="button" accessibilityState={{ disabled: !name.trim() }}><Text style={[styles.saveText, { color: colors.onPrimary }]}>{l('Simpan', 'Save')}</Text></Pressable></View>
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }

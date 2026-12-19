@@ -27,7 +27,8 @@ export function isValidTaskDate(value: string | null | undefined): value is stri
 
 export function formatTaskDate(dueDate: string | null, language: 'id' | 'en') {
   if (!dueDate) return language === 'en' ? 'No date' : 'Tanpa tanggal';
-  if (dueDate === taskDateKey()) return language === 'en' ? 'Today' : 'Hari ini';
+  const today = taskDateKey();
+  if (dueDate === today) return language === 'en' ? 'Today' : 'Hari ini';
   if (dueDate === taskDateKey(1)) return language === 'en' ? 'Tomorrow' : 'Besok';
 
   const [year, month, day] = dueDate.split('-').map(Number);

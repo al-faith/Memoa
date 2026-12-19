@@ -1,10 +1,11 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedProgressBar, FadeSlideIn, ScalePressable, TabFadeWrapper } from '../../components/Motion';
 import { useMemoa } from '../../context/MemoaContext';
 import { cardElevation } from '../../theme/tokens';
+import { showAlert } from '../../utils/alert';
 
 export default function AccountScreen() {
   const {
@@ -17,9 +18,11 @@ export default function AccountScreen() {
     language,
     signOut,
     firebaseUid,
+    authToken,
     lastSyncedAt,
     syncNow,
   } = useMemoa();
+  const cloudConnected = Boolean(firebaseUid || authToken);
   const insets = useSafeAreaInsets();
   const isEnglish = language === 'en';
   const l = (id: string, en: string) => (isEnglish ? en : id);
@@ -32,7 +35,7 @@ export default function AccountScreen() {
     : null;
 
   const confirmSignOut = () =>
-    Alert.alert(
+    showAlert(
       l('Kembali ke halaman masuk?', 'Return to welcome screen?'),
       l('Semua catatan dan tugas tetap tersimpan aman di memori HP ini.', 'All your notes and tasks remain safely stored on this phone.'),
       [
@@ -54,20 +57,20 @@ export default function AccountScreen() {
         <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 10) + 108 }]} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>{l('Akun', 'Account')}</Text>
-            <ScalePressable onPress={() => router.push('/settings')} style={[styles.settings, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={l('Buka pengaturan', 'Open settings')}>
+            <ScalePressable onPress={() => router.push('/settings')} style={[styles.settings, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={l('Buka pengaturan', 'Open settings')}>
               <Feather name="settings" size={18} color={colors.text} />
             </ScalePressable>
           </View>
 
           <View style={styles.content}>
             <FadeSlideIn distance={6}>
-              <ScalePressable onPress={() => router.push('/profile-form')} style={[styles.profile, { backgroundColor: colors.primary }]}>
+              <ScalePressable onPress={() => router.push('/profile-form')} style={[styles.profile, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={l('Ubah profil', 'Edit profile')}>
                 <View style={[styles.profileAvatar, { backgroundColor: colors.surface }]}>
-                  <Text style={[styles.avatarLetter, { color: colors.primaryStrong }]}>{profile.initials}</Text>
+                  <Text style={[styles.avatarLetter, { color: colors.primaryStrong }]}>{profile.initials || 'M'}</Text>
                 </View>
                 <View style={styles.profileCopy}>
-                  <Text style={[styles.userName, { color: colors.onPrimary }]}>{profile.name}</Text>
-                  <Text style={[styles.email, { color: colors.onPrimary }]} numberOfLines={1}>{profile.email}</Text>
+                  <Text style={[styles.userName, { color: colors.onPrimary }]} numberOfLines={1}>{profile.name || l('Belum ada nama', 'No name yet')}</Text>
+                  <Text style={[styles.email, { color: colors.onPrimary }]} numberOfLines={1}>{profile.email || l('Atur profilmu', 'Set up your profile')}</Text>
                 </View>
                 <Feather name="edit-3" size={17} color={colors.onPrimary} />
               </ScalePressable>
@@ -77,24 +80,30 @@ export default function AccountScreen() {
             <FadeSlideIn delay={40} distance={6}>
               <View style={[styles.storageCard, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]}>
                 <View style={[styles.storageIcon, { backgroundColor: colors.tag }]}>
-                  <Feather name={firebaseUid ? 'cloud' : 'smartphone'} size={18} color={colors.primary} />
+                  <Feather name={cloudConnected ? 'cloud' : 'smartphone'} size={18} color={colors.primary} />
                 </View>
                 <View style={styles.storageCopy}>
                   <Text style={[styles.storageTitle, { color: colors.text }]}>
                     {firebaseUid
                       ? l('Memori HP + Cadangan Google', 'Phone Storage + Google Backup')
-                      : l('Tersimpan di Memori HP', 'Saved on Phone Storage')}
+                      : authToken
+                        ? l('Memori HP + Server Memoa', 'Phone Storage + Memoa Server')
+                        : l('Tersimpan di Memori HP', 'Saved on Phone Storage')}
                   </Text>
                   <Text style={[styles.storageSubtitle, { color: colors.muted }]}>
                     {firebaseUid
                       ? lastSyncLabel
                         ? `${l('Terakhir dicadangkan', 'Last backed up')} ${lastSyncLabel}`
                         : l('Terhubung dengan akun Google', 'Connected with Google')
-                      : l('Otomatis tersimpan lokal. Login Google bersifat opsional.', 'Saved locally automatically. Google sign-in is optional.')}
+                      : authToken
+                        ? lastSyncLabel
+                          ? `${l('Terakhir disinkronkan', 'Last synced')} ${lastSyncLabel}`
+                          : l('Terhubung dengan server Memoa', 'Connected to the Memoa server')
+                        : l('Otomatis tersimpan lokal. Login bersifat opsional.', 'Saved locally automatically. Sign-in is optional.')}
                   </Text>
                 </View>
-                {firebaseUid && (
-                  <ScalePressable onPress={() => void syncNow()} style={[styles.syncBtn, { backgroundColor: colors.tag }]}>
+                {cloudConnected && (
+                  <ScalePressable onPress={() => void syncNow()} style={[styles.syncBtn, { backgroundColor: colors.tag }]} accessibilityRole="button" accessibilityLabel={l('Sinkronkan sekarang', 'Sync now')}>
                     <Feather name="refresh-cw" size={14} color={colors.primary} />
                   </ScalePressable>
                 )}
@@ -124,7 +133,7 @@ export default function AccountScreen() {
             </FadeSlideIn>
 
             <FadeSlideIn delay={140} distance={6}>
-              <ScalePressable onPress={() => router.push('/folders')} style={[styles.menuCard, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]}>
+              <ScalePressable onPress={() => router.push('/folders')} style={[styles.menuCard, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]} accessibilityRole="button" accessibilityLabel={l('Kelola folder', 'Manage folders')}>
                 <View style={[styles.menuIcon, { backgroundColor: colors.tag }]}>
                   <MaterialCommunityIcons name="folder-outline" size={19} color={colors.primary} />
                 </View>
@@ -135,13 +144,13 @@ export default function AccountScreen() {
                 <Feather name="chevron-right" size={18} color={colors.muted} />
               </ScalePressable>
 
-              <ScalePressable onPress={() => router.push('/settings')} style={[styles.menuRow, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]}>
+              <ScalePressable onPress={() => router.push('/settings')} style={[styles.menuRow, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]} accessibilityRole="button" accessibilityLabel={l('Pengaturan', 'Settings')}>
                 <Feather name="sliders" size={17} color={colors.primary} />
                 <Text style={[styles.menuRowText, { color: colors.text }]}>{l('Pengaturan', 'Settings')}</Text>
                 <Feather name="chevron-right" size={17} color={colors.muted} />
               </ScalePressable>
 
-              <ScalePressable onPress={confirmSignOut} style={[styles.logout, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button">
+              <ScalePressable onPress={confirmSignOut} style={[styles.logout, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={l('Keluar', 'Sign out')}>
                 <Feather name="log-out" size={16} color={colors.danger} />
                 <Text style={[styles.logoutText, { color: colors.danger }]}>{l('Keluar', 'Sign out')}</Text>
               </ScalePressable>

@@ -2,9 +2,9 @@ import { Feather } from '@expo/vector-icons';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioPlayer, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -22,6 +22,8 @@ import { useMemoa } from '../context/MemoaContext';
 import { memoColorTone } from '../theme/tokens';
 import { MemoBlock, MemoColor, MemoEditorMode, MemoFontFamily, MemoTextStyle } from '../types';
 import {
+  MAX_MEMO_BLOCKS,
+  MAX_TAGS,
   checklistFromBlocks,
   createAudioBlock,
   createDividerBlock,
@@ -39,6 +41,7 @@ import {
   memoTemplates,
   memoWordCount,
 } from '../utils/memoBlocks';
+import { showAlert } from '../utils/alert';
 
 const COLOR_OPTIONS: { value: MemoColor; id: string; en: string }[] = [
   { value: 'sage', id: 'Sage', en: 'Sage' },
@@ -75,7 +78,7 @@ export default function MemoForm() {
 }
 
 function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
-  const { memos, folders, addMemo, updateMemo, colors, isDark, language, notify, uploadMedia } = useMemoa();
+  const { memos, folders, addMemo, updateMemo, colors, isDark, language, notify, uploadMedia, mediaUri } = useMemoa();
   const existing = memos.find((item) => item.id === id);
   const isEnglish = language === 'en';
   const l = (idText: string, enText: string) => (isEnglish ? enText : idText);
@@ -87,7 +90,8 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
       ? matchedTemplate.build(isEnglish)
       : legacyMemoBlocks(existing?.excerpt ?? '', existing?.checklist ?? []);
 
-  const [title, setTitle] = useState(existing?.title ?? (matchedTemplate ? (isEnglish ? matchedTemplate.titleEn : matchedTemplate.titleId) : ''));
+  const initialTitle = existing?.title ?? (matchedTemplate ? (isEnglish ? matchedTemplate.titleEn : matchedTemplate.titleId) : '');
+  const [title, setTitle] = useState(initialTitle);
   const [folder, setFolder] = useState(existing?.folder ?? matchedTemplate?.folder ?? folders[0]?.name ?? 'Pribadi');
   const [tags, setTags] = useState<string[]>(existing?.tags ?? []);
   const [tagText, setTagText] = useState('');
@@ -99,6 +103,7 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
   const [blocks, setBlocks] = useState<MemoBlock[]>(initialBlocks);
   const [selectedId, setSelectedId] = useState<string | null>(initialBlocks[0]?.id ?? null);
   const [recordingBlockId, setRecordingBlockId] = useState<string | null>(null);
+  const [playingBlockId, setPlayingBlockId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [styleDrawerOpen, setStyleDrawerOpen] = useState(false);
@@ -108,10 +113,45 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
   const player = useAudioPlayer(null);
 
   const selectedBlock = blocks.find((block) => block.id === selectedId) ?? null;
-  const activeTextBlock =
-    selectedBlock?.type === 'text'
-      ? selectedBlock
-      : blocks.find((b): b is Extract<MemoBlock, { type: 'text' }> => b.type === 'text') ?? null;
+  const activeTextBlock = selectedBlock?.type === 'text' ? selectedBlock : null;
+
+  const initialSnapshotRef = useRef(
+    JSON.stringify({
+      title: initialTitle,
+      folder: existing?.folder ?? matchedTemplate?.folder ?? folders[0]?.name ?? 'Pribadi',
+      tags: existing?.tags ?? [],
+      color: existing?.color ?? 'sage',
+      editorMode: existing?.editorMode ?? 'document',
+      pinned: existing?.pinned ?? false,
+      favorite: existing?.favorite ?? false,
+      archived: existing?.archived ?? false,
+      blocks: initialBlocks,
+    }),
+  );
+  const isDirty = () =>
+    JSON.stringify({ title, folder, tags, color, editorMode, pinned, favorite, archived, blocks }) !==
+    initialSnapshotRef.current;
+
+  const recorderRef = useRef(recorder);
+  useEffect(() => {
+    recorderRef.current = recorder;
+  }, [recorder]);
+  const handleBackRef = useRef<() => void>(() => undefined);
+  const stopRecordingIfAny = async () => {
+    if (!recorderState.isRecording) return;
+    try {
+      await recorder.stop();
+    } catch {
+      // ignore stop errors while leaving
+    }
+    setRecordingBlockId(null);
+    setPlayingBlockId(null);
+    try {
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    } catch {
+      // ignore audio mode errors
+    }
+  };
 
   const cardTone = memoColorTone(color, isDark);
   const words = useMemo(() => memoWordCount(blocks), [blocks]);
@@ -124,92 +164,201 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
   const nextY = () => (blocks.length ? Math.max(...blocks.map((block) => block.y + block.height)) + 16 : 16);
 
   const insertBlock = (block: MemoBlock) => {
+    if (blocks.length >= MAX_MEMO_BLOCKS) {
+      notify(l(`Maksimal ${MAX_MEMO_BLOCKS} blok per memo.`, `Maximum ${MAX_MEMO_BLOCKS} blocks per memo.`));
+      return false;
+    }
     triggerLayoutMotion(180);
     setBlocks((items) => [...items, block]);
     setSelectedId(block.id);
+    return true;
   };
 
-  const requestImage = async (blockId: string, source: 'gallery' | 'camera') => {
+  const handleBack = () => {
+    const leave = async () => {
+      if (recorderState.isRecording) await stopRecordingIfAny();
+      try {
+        player.pause();
+      } catch {
+        // ignore player errors
+      }
+      router.back();
+    };
+    if (!isDirty()) {
+      void leave();
+      return;
+    }
+    showAlert(
+      l('Buang perubahan?', 'Discard changes?'),
+      l('Perubahan yang belum disimpan akan hilang.', 'Your unsaved changes will be lost.'),
+      [
+        { text: l('Batal', 'Cancel'), style: 'cancel' },
+        { text: l('Buang', 'Discard'), style: 'destructive', onPress: () => void leave() },
+      ],
+    );
+  };
+  useEffect(() => {
+    handleBackRef.current = handleBack;
+  });
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleBackRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(
+    () => () => {
+      const activeRecorder = recorderRef.current;
+      void (async () => {
+        try {
+          await activeRecorder.stop();
+        } catch {
+          // recorder was not active
+        }
+        try {
+          await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+        } catch {
+          // ignore audio mode errors
+        }
+      })();
+    },
+    [],
+  );
+
+  const pickImage = async (source: 'gallery' | 'camera') => {
     try {
       if (source === 'camera') {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert(l('Kamera belum diizinkan', 'Camera permission needed'), l('Izinkan kamera untuk memasukkan foto ke catatan.', 'Allow camera access to add a photo.'));
-          return;
+          showAlert(l('Kamera belum diizinkan', 'Camera permission needed'), l('Izinkan kamera untuk memasukkan foto ke catatan.', 'Allow camera access to add a photo.'));
+          return null;
         }
       }
       const result =
         source === 'camera'
           ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.82 })
           : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.82 });
-      if (result.canceled || !result.assets?.[0]) return;
+      if (result.canceled || !result.assets?.[0]) return null;
       const asset = result.assets[0];
       let finalUri = asset.uri;
       const uploaded = await uploadMedia(asset.uri, asset.mimeType || 'image/jpeg', asset.fileName || 'photo.jpg');
-      if (uploaded) finalUri = uploaded;
-      setBlocks((items) =>
-        items.map((block) =>
-          block.id === blockId && block.type === 'image'
-            ? { ...block, uri: finalUri, source, caption: '' }
-            : block,
-        ),
-      );
-      notify(l('Foto ditambahkan', 'Photo added'));
+      if (uploaded.url) finalUri = uploaded.url;
+      return { uri: finalUri, source };
     } catch {
-      Alert.alert(l('Foto belum bisa dimasukkan', 'Could not add photo'), l('Periksa izin galeri/kamera lalu coba lagi.', 'Check permissions and try again.'));
+      showAlert(l('Foto belum bisa dimasukkan', 'Could not add photo'), l('Periksa izin galeri/kamera lalu coba lagi.', 'Check permissions and try again.'));
+      return null;
     }
   };
 
-  const requestVideo = async (blockId: string, source: 'gallery' | 'camera') => {
+  const requestImage = async (blockId: string, source: 'gallery' | 'camera') => {
+    const picked = await pickImage(source);
+    if (!picked) return;
+    setBlocks((items) =>
+      items.map((block) =>
+        block.id === blockId && block.type === 'image'
+          ? { ...block, uri: picked.uri, source: picked.source, caption: '' }
+          : block,
+      ),
+    );
+    notify(l('Foto ditambahkan', 'Photo added'));
+  };
+
+  const addImageFromToolbar = async (source: 'gallery' | 'camera') => {
+    if (blocks.length >= MAX_MEMO_BLOCKS) {
+      notify(l(`Maksimal ${MAX_MEMO_BLOCKS} blok per memo.`, `Maximum ${MAX_MEMO_BLOCKS} blocks per memo.`));
+      return;
+    }
+    const picked = await pickImage(source);
+    if (!picked) return;
+    const block: MemoBlock = { ...createImageBlock(picked.source, nextY()), uri: picked.uri, source: picked.source, caption: '' };
+    insertBlock(block);
+    notify(l('Foto ditambahkan', 'Photo added'));
+  };
+
+  const pickVideo = async (source: 'gallery' | 'camera') => {
     try {
       if (source === 'camera') {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
-          Alert.alert(l('Kamera belum diizinkan', 'Camera permission needed'), l('Izinkan kamera untuk merekam video.', 'Allow camera access to record video.'));
-          return;
+          showAlert(l('Kamera belum diizinkan', 'Camera permission needed'), l('Izinkan kamera untuk merekam video.', 'Allow camera access to record video.'));
+          return null;
         }
       }
       const result =
         source === 'camera'
           ? await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: 120, quality: 0.75 })
           : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], quality: 0.75 });
-      if (result.canceled || !result.assets?.[0]) return;
+      if (result.canceled || !result.assets?.[0]) return null;
       const asset = result.assets[0];
       let finalUri = asset.uri;
       const uploaded = await uploadMedia(asset.uri, asset.mimeType || 'video/mp4', asset.fileName || 'video.mp4');
-      if (uploaded) finalUri = uploaded;
-      setBlocks((items) =>
-        items.map((block) =>
-          block.id === blockId && block.type === 'video'
-            ? {
-                ...block,
-                uri: finalUri,
-                source,
-                durationMillis: typeof asset.duration === 'number' ? asset.duration : 0,
-                caption: '',
-              }
-            : block,
-        ),
-      );
-      notify(l('Video ditambahkan', 'Video added'));
+      if (uploaded.url) finalUri = uploaded.url;
+      return {
+        uri: finalUri,
+        source,
+        durationMillis: typeof asset.duration === 'number' ? asset.duration : 0,
+      };
     } catch {
-      Alert.alert(l('Video belum bisa dimasukkan', 'Could not add video'), l('Coba lagi setelah memeriksa izin perangkat.', 'Try again after checking permissions.'));
+      showAlert(l('Video belum bisa dimasukkan', 'Could not add video'), l('Coba lagi setelah memeriksa izin perangkat.', 'Try again after checking permissions.'));
+      return null;
     }
   };
 
-  const toggleRecording = async (blockId: string) => {
+  const requestVideo = async (blockId: string, source: 'gallery' | 'camera') => {
+    const picked = await pickVideo(source);
+    if (!picked) return;
+    setBlocks((items) =>
+      items.map((block) =>
+        block.id === blockId && block.type === 'video'
+          ? {
+              ...block,
+              uri: picked.uri,
+              source: picked.source,
+              durationMillis: picked.durationMillis,
+              caption: '',
+            }
+          : block,
+      ),
+    );
+    notify(l('Video ditambahkan', 'Video added'));
+  };
+
+  const addVideoFromToolbar = async (source: 'gallery' | 'camera') => {
+    if (blocks.length >= MAX_MEMO_BLOCKS) {
+      notify(l(`Maksimal ${MAX_MEMO_BLOCKS} blok per memo.`, `Maximum ${MAX_MEMO_BLOCKS} blocks per memo.`));
+      return;
+    }
+    const picked = await pickVideo(source);
+    if (!picked) return;
+    const block: MemoBlock = {
+      ...createVideoBlock(picked.source, nextY()),
+      uri: picked.uri,
+      source: picked.source,
+      durationMillis: picked.durationMillis,
+      caption: '',
+    };
+    insertBlock(block);
+    notify(l('Video ditambahkan', 'Video added'));
+  };
+
+  const toggleRecording = async (blockId?: string) => {
     try {
       if (recorderState.isRecording) {
         await recorder.stop();
         const uri = recorder.uri;
         const durationMillis = recorderState.durationMillis;
-        if (recordingBlockId && uri) {
+        const targetId = recordingBlockId;
+        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+        if (targetId && uri) {
           let finalUri = uri;
           const uploaded = await uploadMedia(uri, 'audio/mp4', 'voice-note.m4a');
-          if (uploaded) finalUri = uploaded;
+          if (uploaded.url) finalUri = uploaded.url;
           setBlocks((items) =>
             items.map((block) =>
-              block.id === recordingBlockId && block.type === 'audio'
+              block.id === targetId && block.type === 'audio'
                 ? { ...block, uri: finalUri, durationMillis, label: l('Catatan suara', 'Voice note') }
                 : block,
             ),
@@ -219,18 +368,31 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
         setRecordingBlockId(null);
         return;
       }
+      const targetId = blockId ?? null;
+      if (!targetId && blocks.length >= MAX_MEMO_BLOCKS) {
+        notify(l(`Maksimal ${MAX_MEMO_BLOCKS} blok per memo.`, `Maximum ${MAX_MEMO_BLOCKS} blocks per memo.`));
+        return;
+      }
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(l('Mikrofon belum diizinkan', 'Microphone permission needed'), l('Izinkan mikrofon untuk merekam suara.', 'Allow microphone access to record voice notes.'));
+        showAlert(l('Mikrofon belum diizinkan', 'Microphone permission needed'), l('Izinkan mikrofon untuk merekam suara.', 'Allow microphone access to record voice notes.'));
         return;
       }
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
       await recorder.prepareToRecordAsync();
+      let recordingTarget = targetId;
+      if (!recordingTarget) {
+        const block = createAudioBlock(nextY());
+        triggerLayoutMotion(180);
+        setBlocks((items) => [...items, block]);
+        setSelectedId(block.id);
+        recordingTarget = block.id;
+      }
       recorder.record();
-      setRecordingBlockId(blockId);
+      setRecordingBlockId(recordingTarget);
     } catch {
       setRecordingBlockId(null);
-      Alert.alert(l('Rekaman belum bisa dimulai', 'Could not start recording'), l('Periksa izin mikrofon lalu coba lagi.', 'Check microphone permissions and try again.'));
+      showAlert(l('Rekaman belum bisa dimulai', 'Could not start recording'), l('Periksa izin mikrofon lalu coba lagi.', 'Check microphone permissions and try again.'));
     }
   };
 
@@ -238,14 +400,16 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
     const block = blocks.find((item): item is Extract<MemoBlock, { type: 'audio' }> => item.id === blockId && item.type === 'audio');
     if (!block?.uri) return;
     try {
-      if (player.playing) {
+      const uri = mediaUri(block.uri) || block.uri;
+      if (playingBlockId === blockId && player.playing) {
         player.pause();
         return;
       }
-      player.replace(block.uri);
+      player.replace(uri);
       player.play();
+      setPlayingBlockId(blockId);
     } catch {
-      Alert.alert(l('Audio belum bisa diputar', 'Could not play audio'), l('File audio tidak ditemukan.', 'Audio file unavailable.'));
+      showAlert(l('Audio belum bisa diputar', 'Could not play audio'), l('File audio tidak ditemukan.', 'Audio file unavailable.'));
     }
   };
 
@@ -278,6 +442,10 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
   };
 
   const duplicateOneBlock = (block: MemoBlock) => {
+    if (blocks.length >= MAX_MEMO_BLOCKS) {
+      notify(l(`Maksimal ${MAX_MEMO_BLOCKS} blok per memo.`, `Maximum ${MAX_MEMO_BLOCKS} blocks per memo.`));
+      return;
+    }
     triggerLayoutMotion(180);
     const [cloned] = duplicateMemoBlocks([block]);
     setBlocks((items) => {
@@ -298,20 +466,24 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
   const addTags = () => {
     const clean = tagText.split(',').map((item) => item.trim().replace(/^#/, '')).filter(Boolean);
     if (!clean.length) return;
-    setTags((items) => [...new Set([...items, ...clean])].slice(0, 8));
+    const merged = [...new Set([...tags, ...clean])];
+    if (merged.length > MAX_TAGS) {
+      notify(l(`Maksimal ${MAX_TAGS} label per memo.`, `Maximum ${MAX_TAGS} tags per memo.`));
+    }
+    setTags(merged.slice(0, MAX_TAGS));
     setTagText('');
   };
 
   const save = () => {
     if (recorderState.isRecording) {
-      Alert.alert(l('Selesaikan rekaman dahulu', 'Finish recording first'), l('Ketuk stop pada audio sebelum menyimpan.', 'Tap stop on audio before saving.'));
+      showAlert(l('Selesaikan rekaman dahulu', 'Finish recording first'), l('Ketuk stop pada audio sebelum menyimpan.', 'Tap stop on audio before saving.'));
       return;
     }
     const cleanTitle = title.trim() || memoExcerptFromBlocks(blocks, '').slice(0, 48).trim() || l('Catatan tanpa judul', 'Untitled note');
     const data = {
       title: cleanTitle,
       excerpt: memoExcerptFromBlocks(blocks, l('Catatan baru', 'New note')),
-      folder: folder.trim() || l('Pribadi', 'Personal'),
+      folder: folder.trim() || 'Pribadi',
       tags,
       color,
       editorMode,
@@ -339,7 +511,7 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.select({ ios: 'padding', default: undefined })}>
         {/* Top Header */}
         <View style={[styles.topbar, { borderBottomColor: colors.borderSubtle, backgroundColor: cardTone.bg }]}>
-          <ScalePressable onPress={() => router.back()} style={[styles.topIcon, { borderColor: colors.borderSubtle }]} accessibilityLabel={l('Kembali', 'Back')}>
+          <ScalePressable onPress={handleBack} style={[styles.topIcon, { borderColor: colors.borderSubtle }]} accessibilityRole="button" accessibilityLabel={l('Kembali', 'Back')}>
             <Feather name="arrow-left" size={19} color={colors.text} />
           </ScalePressable>
 
@@ -402,32 +574,20 @@ function MemoStudio({ id, templateId }: { id?: string; templateId?: string }) {
             <TopInsert
               icon="image"
               label={l('Foto', 'Photo')}
-              onPress={() => {
-                const block = createImageBlock('gallery', nextY());
-                insertBlock(block);
-                void requestImage(block.id, 'gallery');
-              }}
+              onPress={() => void addImageFromToolbar('gallery')}
               colors={colors}
             />
             <TopInsert
               icon="video"
               label={l('Video', 'Video')}
-              onPress={() => {
-                const block = createVideoBlock('gallery', nextY());
-                insertBlock(block);
-                void requestVideo(block.id, 'gallery');
-              }}
+              onPress={() => void addVideoFromToolbar('gallery')}
               colors={colors}
             />
             <TopInsert
               icon="mic"
               label={l('Audio', 'Audio')}
               active={Boolean(recordingBlockId)}
-              onPress={() => {
-                const block = createAudioBlock(nextY());
-                insertBlock(block);
-                void toggleRecording(block.id);
-              }}
+              onPress={() => void toggleRecording()}
               colors={colors}
             />
             <TopInsert icon="grid" label={l('Tabel', 'Table')} onPress={() => insertBlock(createTableBlock(nextY()))} colors={colors} />

@@ -22,7 +22,34 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 const asNumber = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
 const asText = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
 
+export const MAX_MEMO_BLOCKS = 200;
+export const MAX_CHECKLIST_ITEMS = 200;
+export const MAX_LIST_ITEMS = 200;
+export const MAX_TABLE_ROWS = 200;
+export const MAX_TABLE_COLS = 12;
+export const MAX_TAGS = 24;
+export const MAX_DRAWING_STROKES = 128;
+export const MAX_DRAWING_POINTS = 3000;
+export const DRAWING_VIEWBOX_WIDTH = 320;
+export const DRAWING_VIEWBOX_HEIGHT = 164;
+
 export const makeMemoBlockId = (prefix = 'block') => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+export function drawingPointFromTouch(locationX: number, locationY: number, layoutWidth: number, layoutHeight: number): MemoDrawingPoint {
+  if (layoutWidth <= 0 || layoutHeight <= 0) return { x: 0, y: 0 };
+  return {
+    x: Number(clamp((locationX / layoutWidth) * DRAWING_VIEWBOX_WIDTH, 0, DRAWING_VIEWBOX_WIDTH).toFixed(2)),
+    y: Number(clamp((locationY / layoutHeight) * DRAWING_VIEWBOX_HEIGHT, 0, DRAWING_VIEWBOX_HEIGHT).toFixed(2)),
+  };
+}
+
+export function drawingPathFromPoints(points: MemoDrawingPoint[]): string {
+  if (!points.length) return '';
+  const [first, ...rest] = points;
+  const start = `M ${first.x.toFixed(1)} ${first.y.toFixed(1)}`;
+  if (!rest.length) return `${start} L ${first.x.toFixed(1)} ${first.y.toFixed(1)}`;
+  return `${start} ${rest.map((point) => `L ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')}`;
+}
 
 export const defaultTextStyle: MemoTextStyle = {
   bold: false,
@@ -50,9 +77,9 @@ function normalizedLayout(source: Partial<MemoBlock>, fallbackY: number, default
   return {
     id: asText(source.id, makeMemoBlockId()),
     x: clamp(asNumber(source.x, 4), 0, Math.max(0, 100 - width)),
-    y: clamp(asNumber(source.y, fallbackY), 0, 4800),
+    y: clamp(asNumber(source.y, fallbackY), 0, 20000),
     width,
-    height: clamp(asNumber(source.height, defaults.height), 48, 760),
+    height: clamp(asNumber(source.height, defaults.height), 48, 1200),
     wrap,
     sideText: typeof source.sideText === 'string' ? source.sideText : '',
   };
@@ -68,7 +95,7 @@ export function normalizeChecklistItems(input: unknown): MemoChecklistItem[] {
       completed: Boolean(item.completed),
     }))
     .filter((item) => Boolean(item.text))
-    .slice(0, 32);
+    .slice(0, MAX_CHECKLIST_ITEMS);
 }
 
 function normalizeListItems(input: unknown): MemoListItem[] {
@@ -76,7 +103,7 @@ function normalizeListItems(input: unknown): MemoListItem[] {
   const parsed = input
     .filter((item): item is Partial<MemoListItem> => Boolean(item && typeof item === 'object'))
     .map((item) => ({ id: asText(item.id, makeMemoBlockId('li')), text: asText(item.text) }))
-    .slice(0, 40);
+    .slice(0, MAX_LIST_ITEMS);
   return parsed.length ? parsed : [{ id: makeMemoBlockId('li'), text: '' }];
 }
 
@@ -89,19 +116,28 @@ function normalizeTableRows(input: unknown): string[][] {
   }
   const rows = input
     .filter((row): row is unknown[] => Array.isArray(row))
-    .slice(0, 20)
-    .map((row) => row.slice(0, 8).map((cell) => asText(cell)));
+    .slice(0, MAX_TABLE_ROWS)
+    .map((row) => row.slice(0, MAX_TABLE_COLS).map((cell) => asText(cell)));
   if (!rows.length) return [['Kolom 1', 'Kolom 2'], ['', '']];
-  const colCount = Math.max(2, ...rows.map((r) => r.length));
+  const colCount = Math.min(MAX_TABLE_COLS, Math.max(2, ...rows.map((r) => r.length)));
   return rows.map((row) => Array.from({ length: colCount }, (_, idx) => row[idx] ?? ''));
 }
 
 function normalizePoints(input: unknown): MemoDrawingPoint[] {
   if (!Array.isArray(input)) return [];
-  return input
+  const raw = input
     .filter((point): point is Partial<MemoDrawingPoint> => Boolean(point && typeof point === 'object'))
-    .map((point) => ({ x: clamp(asNumber(point.x, 0), 0, 10000), y: clamp(asNumber(point.y, 0), 0, 10000) }))
-    .slice(0, 1400);
+    .slice(0, MAX_DRAWING_POINTS)
+    .map((point) => ({ x: Math.max(0, asNumber(point.x, 0)), y: Math.max(0, asNumber(point.y, 0)) }));
+  if (!raw.length) return [];
+  const maxX = Math.max(...raw.map((point) => point.x));
+  const maxY = Math.max(...raw.map((point) => point.y));
+  const scaleX = maxX > DRAWING_VIEWBOX_WIDTH ? DRAWING_VIEWBOX_WIDTH / maxX : 1;
+  const scaleY = maxY > DRAWING_VIEWBOX_HEIGHT ? DRAWING_VIEWBOX_HEIGHT / maxY : 1;
+  return raw.map((point) => ({
+    x: Number(clamp(point.x * scaleX, 0, DRAWING_VIEWBOX_WIDTH).toFixed(2)),
+    y: Number(clamp(point.y * scaleY, 0, DRAWING_VIEWBOX_HEIGHT).toFixed(2)),
+  }));
 }
 
 function normalizeStrokes(input: unknown): MemoDrawingStroke[] {
@@ -115,7 +151,7 @@ function normalizeStrokes(input: unknown): MemoDrawingStroke[] {
       points: normalizePoints(stroke.points),
     }))
     .filter((stroke) => stroke.points.length > 0)
-    .slice(0, 64);
+    .slice(0, MAX_DRAWING_STROKES);
 }
 
 export function createTextBlock(text = '', y = 16, styleOverrides?: Partial<MemoTextStyle>): MemoTextBlock {
@@ -349,14 +385,13 @@ export function normalizeMemoBlocks(input: unknown, excerpt: string, checklist: 
   if (!blocks.some((block) => block.type === 'task') && checklist.length) {
     blocks.push(createTaskBlock(checklist, Math.max(...blocks.map((block) => block.y + block.height), 16) + 16));
   }
-  return blocks.slice(0, 48);
+  return blocks.slice(0, MAX_MEMO_BLOCKS);
 }
 
 export function checklistFromBlocks(blocks: MemoBlock[]): MemoChecklistItem[] {
   return blocks
     .filter((block): block is MemoTaskBlock => block.type === 'task')
-    .flatMap((block) => block.items.map((item) => ({ ...item })))
-    .slice(0, 64);
+    .flatMap((block) => block.items.map((item) => ({ ...item })));
 }
 
 export function memoExcerptFromBlocks(blocks: MemoBlock[], fallback = ''): string {

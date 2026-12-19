@@ -1,12 +1,14 @@
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MemoBlockViewer } from '../components/MemoBlockViewer';
 import { FadeSlideIn, ScalePressable } from '../components/Motion';
 import { useMemoa } from '../context/MemoaContext';
 import { memoColorTone } from '../theme/tokens';
+import { showAlert } from '../utils/alert';
 import { memoPlainTextExport, memoWordCount } from '../utils/memoBlocks';
 
 export default function MemoDetail() {
@@ -26,6 +28,7 @@ export default function MemoDetail() {
   } = useMemoa();
   const memo = memos.find((item) => item.id === id);
   const player = useAudioPlayer(null);
+  const [playingBlockId, setPlayingBlockId] = useState<string | null>(null);
   if (!memo) return <Missing />;
 
   const l = (idText: string, enText: string) => (language === 'en' ? enText : idText);
@@ -35,7 +38,7 @@ export default function MemoDetail() {
   const reminderLabel = memo.reminder === 'tomorrow' ? l('Besok', 'Tomorrow') : memo.reminder === 'week' ? l('Minggu ini', 'This week') : memo.reminder;
 
   const remove = () =>
-    Alert.alert(t('deleteMemo'), t('deleteMemoBody'), [
+    showAlert(t('deleteMemo'), t('deleteMemoBody'), [
       { text: t('cancel'), style: 'cancel' },
       {
         text: t('delete'),
@@ -63,29 +66,34 @@ export default function MemoDetail() {
     }
   };
 
-  const playAudio = (_blockId: string, uri: string) => {
-    if (player.playing) {
-      player.pause();
-      return;
+  const playAudio = (blockId: string, uri: string) => {
+    try {
+      if (playingBlockId === blockId && player.playing) {
+        player.pause();
+        return;
+      }
+      player.replace(uri);
+      player.play();
+      setPlayingBlockId(blockId);
+    } catch {
+      showAlert(l('Audio belum bisa diputar', 'Could not play audio'), l('File audio tidak ditemukan.', 'Audio file unavailable.'));
     }
-    player.replace(uri);
-    player.play();
   };
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: tone.bg }]} edges={['top', 'bottom']}>
       <View style={styles.topbar}>
-        <ScalePressable onPress={() => router.back()} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={t('back')}>
+        <ScalePressable onPress={() => router.back()} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={t('back')}>
           <Feather name="arrow-left" size={19} color={colors.text} />
         </ScalePressable>
         <View style={styles.actions}>
-          <ScalePressable onPress={() => void shareNote()} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={l('Bagikan memo', 'Share memo')}>
+          <ScalePressable onPress={() => void shareNote()} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={l('Bagikan memo', 'Share memo')}>
             <Feather name="share-2" size={17} color={colors.text} />
           </ScalePressable>
-          <ScalePressable onPress={() => router.push({ pathname: '/memo-form', params: { id: memo.id } })} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={l('Edit memo', 'Edit memo')}>
+          <ScalePressable onPress={() => router.push({ pathname: '/memo-form', params: { id: memo.id } })} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={l('Edit memo', 'Edit memo')}>
             <Feather name="edit-3" size={17} color={colors.text} />
           </ScalePressable>
-          <ScalePressable onPress={remove} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={t('deleteMemo')}>
+          <ScalePressable onPress={remove} style={[styles.iconButton, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={t('deleteMemo')}>
             <Feather name="trash-2" size={17} color={colors.danger} />
           </ScalePressable>
         </View>
@@ -151,7 +159,7 @@ export default function MemoDetail() {
           colors={colors}
           language={language}
           onToggleTaskItem={(_blockId, itemId) => toggleChecklistItem(memo.id, itemId)}
-          onAudioPlay={playAudio}
+          onAudioPlay={(blockId, uri) => playAudio(blockId, uri)}
         />
       </ScrollView>
     </SafeAreaView>
@@ -177,6 +185,9 @@ function Action({
   return (
     <ScalePressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
       containerStyle={styles.actionWrap}
       style={[
         styles.action,
@@ -196,7 +207,7 @@ function Missing() {
   return (
     <SafeAreaView style={[styles.missing, { backgroundColor: colors.background }]}>
       <Text style={[styles.missingTitle, { color: colors.text }]}>{t('memoMissing')}</Text>
-      <Pressable onPress={() => router.back()}>
+      <Pressable onPress={() => router.back()} accessibilityRole="button">
         <Text style={[styles.backText, { color: colors.primary }]}>{t('back')}</Text>
       </Pressable>
     </SafeAreaView>

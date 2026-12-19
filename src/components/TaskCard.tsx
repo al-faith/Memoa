@@ -1,4 +1,5 @@
 import { Feather } from '@expo/vector-icons';
+import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useMemoa } from '../context/MemoaContext';
 import { cardElevation } from '../theme/tokens';
@@ -6,7 +7,7 @@ import { Task } from '../types';
 import { formatTaskDate, isOverdueTask } from '../utils/task';
 import { ScalePressable, triggerLayoutMotion } from './Motion';
 
-export function TaskCard({ task, onToggle, onPress }: { task: Task; onToggle: () => void; onPress?: () => void }) {
+export const TaskCard = memo(function TaskCard({ task, onToggle, onPress }: { task: Task; onToggle: () => void; onPress?: () => void }) {
   const { colors, isDark, language, t } = useMemoa();
   const priorityColor =
     task.priority === 'high' ? colors.danger : task.priority === 'medium' ? colors.warning : colors.success;
@@ -73,7 +74,7 @@ export function TaskCard({ task, onToggle, onPress }: { task: Task; onToggle: ()
       </View>
     </ScalePressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

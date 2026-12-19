@@ -4,8 +4,22 @@ import { PropsWithChildren, createContext, useCallback, useContext, useEffect, u
 import { useColorScheme } from 'react-native';
 import { AppToast } from '../components/AppToast';
 import { copy, type CopyKey } from '../i18n';
-import { apiCheckHealth, apiLogin, apiPullSync, apiPushSync, apiRegister, apiUploadMedia, detectDefaultApiUrl } from '../services/api';
 import {
+  ApiError,
+  apiCheckHealth,
+  apiLogin,
+  apiPullSync,
+  apiPushSync,
+  apiRegister,
+  apiUpdateProfile,
+  apiUploadMedia,
+  detectDefaultApiUrl,
+  type SyncConflictSnapshot,
+  type SyncSnapshot,
+  type UploadMediaResult,
+} from '../services/api';
+import {
+  firebaseErrorMessage,
   firebaseLogin,
   firebaseLoginWithGoogleIdToken,
   firebaseLoginWithGooglePopup,
@@ -13,6 +27,7 @@ import {
   firebasePushUserData,
   firebaseRegister,
   firebaseSignOut,
+  firebaseUpdateDisplayName,
   getFirebaseAuth,
   isFirebaseConfigured,
   profileFromFirebaseUser,
@@ -25,14 +40,13 @@ import {
   MemoFolder,
   MemoInput,
   MemoPreferences,
-  NotificationPreferences,
   Priority,
   SyncStatus,
   Task,
   TaskInput,
   UserProfile,
 } from '../types';
-import { checklistFromBlocks, duplicateMemoBlocks, legacyMemoBlocks, normalizeMemoBlocks } from '../utils/memoBlocks';
+import { MAX_TAGS, checklistFromBlocks, duplicateMemoBlocks, legacyMemoBlocks, normalizeMemoBlocks } from '../utils/memoBlocks';
 import { isValidTaskDate, normalizeTaskTime, taskDateKey } from '../utils/task';
 
 const STORAGE_KEY = '@memoa:v2';
@@ -43,8 +57,7 @@ export type AppLanguage = 'id' | 'en';
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const colorCycle: MemoColor[] = ['sage', 'cream', 'peach', 'lavender', 'sky', 'rose'];
 const defaultMemoPreferences: MemoPreferences = { sort: 'newest', compact: false };
-const defaultNotificationPreferences: NotificationPreferences = { reminders: true, dailyReview: false, quietHours: false };
-const defaultProfile: UserProfile = { name: 'Fattan', email: 'fattan@gmail.com', initials: 'F' };
+const defaultProfile: UserProfile = { name: '', email: '', initials: 'M' };
 const defaultFolders: MemoFolder[] = [
   { id: 'folder-private', name: 'Pribadi', color: 'sage' },
   { id: 'folder-ideas', name: 'Ide', color: 'peach' },
@@ -94,12 +107,12 @@ type PersistedState = {
   language?: AppLanguage;
   profile?: UserProfile;
   memoPreferences?: Partial<MemoPreferences>;
-  notificationPreferences?: Partial<NotificationPreferences>;
   hasOnboarded?: boolean;
   isSignedIn?: boolean;
   authToken?: string | null;
   apiUrl?: string;
   lastSyncedAt?: number | null;
+  syncRevision?: number | null;
 };
 
 type MemoaStore = {
@@ -108,7 +121,6 @@ type MemoaStore = {
   folders: MemoFolder[];
   profile: UserProfile;
   memoPreferences: MemoPreferences;
-  notificationPreferences: NotificationPreferences;
   isReady: boolean;
   hasOnboarded: boolean;
   isSignedIn: boolean;
@@ -140,7 +152,6 @@ type MemoaStore = {
   deleteFolder: (id: string) => void;
   updateProfile: (profile: Partial<UserProfile>) => void;
   updateMemoPreferences: (preferences: Partial<MemoPreferences>) => void;
-  updateNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   restoreDemoData: () => void;
   clearLocalData: () => void;
   setThemePreference: (theme: ThemePreference) => void;
@@ -148,7 +159,8 @@ type MemoaStore = {
   setApiUrl: (url: string) => void;
   testBackendConnection: (customUrl?: string) => Promise<boolean>;
   syncNow: (options?: { silent?: boolean; replace?: boolean }) => Promise<boolean>;
-  uploadMedia: (uri: string, mimeType: string, filename: string) => Promise<string | null>;
+  uploadMedia: (uri: string, mimeType: string, filename: string) => Promise<UploadMediaResult>;
+  mediaUri: <T extends string | null | undefined>(uri: T) => T;
   registerAccount: (input: { name: string; email: string; password: string }) => Promise<{ ok: boolean; error?: string }>;
   loginAccount: (input: { email: string; password: string }) => Promise<{ ok: boolean; error?: string }>;
   loginWithGooglePopup: () => Promise<{ ok: boolean; error?: string }>;
@@ -195,7 +207,7 @@ function normalizeMemo(input: Partial<Memo> & Pick<Memo, 'id' | 'title' | 'excer
     folder: input.folder || 'Pribadi',
     createdAt: input.createdAt || 'Baru saja',
     updatedAt: input.updatedAt || Date.now(),
-    tags: Array.isArray(input.tags) ? input.tags.filter(Boolean).slice(0, 8) : [],
+    tags: Array.isArray(input.tags) ? input.tags.filter(Boolean).slice(0, MAX_TAGS) : [],
     pinned: Boolean(input.pinned),
     favorite: Boolean(input.favorite),
     archived: Boolean(input.archived),
@@ -218,7 +230,6 @@ export function MemoaProvider({ children }: PropsWithChildren) {
   const [folders, setFolders] = useState<MemoFolder[]>(defaultFolders);
   const [profile, setProfile] = useState<UserProfile>(defaultProfile);
   const [memoPreferences, setMemoPreferences] = useState<MemoPreferences>(defaultMemoPreferences);
-  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(defaultNotificationPreferences);
   const [themePreference, setThemePreference] = useState<ThemePreference>('light');
   const [language, setLanguage] = useState<AppLanguage>('id');
   const [hasOnboarded, setHasOnboarded] = useState(false);
@@ -229,10 +240,13 @@ export function MemoaProvider({ children }: PropsWithChildren) {
   const [apiUrl, setApiUrlState] = useState<string>(() => detectDefaultApiUrl());
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [syncRevision, setSyncRevision] = useState<number | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSyncPausedRef = useRef(false);
 
   const isDark = themePreference === 'system' ? deviceScheme === 'dark' : themePreference === 'dark';
   const colors = isDark ? darkColors : lightColors;
@@ -242,6 +256,10 @@ export function MemoaProvider({ children }: PropsWithChildren) {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     setNotice(message);
     noticeTimer.current = setTimeout(() => setNotice(null), 2500);
+  }, []);
+
+  const markDirty = useCallback(() => {
+    autoSyncPausedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -275,14 +293,14 @@ export function MemoaProvider({ children }: PropsWithChildren) {
           setProfile({
             ...defaultProfile,
             ...saved.profile,
-            initials: (saved.profile.initials || saved.profile.name || defaultProfile.name).slice(0, 2).toUpperCase(),
+            initials: (saved.profile.initials || saved.profile.name || defaultProfile.initials).slice(0, 2).toUpperCase(),
           });
         }
         if (saved.memoPreferences) setMemoPreferences({ ...defaultMemoPreferences, ...saved.memoPreferences });
-        if (saved.notificationPreferences) setNotificationPreferences({ ...defaultNotificationPreferences, ...saved.notificationPreferences });
         if (typeof saved.authToken === 'string') setAuthToken(saved.authToken);
         if (typeof saved.apiUrl === 'string' && saved.apiUrl.trim()) setApiUrlState(saved.apiUrl.trim());
         if (typeof saved.lastSyncedAt === 'number') setLastSyncedAt(saved.lastSyncedAt);
+        if (typeof saved.syncRevision === 'number') setSyncRevision(saved.syncRevision);
         setHasOnboarded(typeof saved.hasOnboarded === 'boolean' ? saved.hasOnboarded : true);
         setIsSignedIn(typeof saved.isSignedIn === 'boolean' ? saved.isSignedIn : true);
       } catch {
@@ -295,36 +313,42 @@ export function MemoaProvider({ children }: PropsWithChildren) {
     return () => {
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
       if (syncTimer.current) clearTimeout(syncTimer.current);
+      if (saveTimer.current) clearTimeout(saveTimer.current);
     };
   }, []);
 
   useEffect(() => {
     if (!isReady) return;
-    AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        tasks,
-        memos,
-        folders,
-        profile,
-        memoPreferences,
-        notificationPreferences,
-        themePreference,
-        language,
-        hasOnboarded,
-        isSignedIn,
-        authToken,
-        apiUrl,
-        lastSyncedAt,
-      }),
-    ).catch(() => undefined);
+    const payload = JSON.stringify({
+      tasks,
+      memos,
+      folders,
+      profile,
+      memoPreferences,
+      themePreference,
+      language,
+      hasOnboarded,
+      isSignedIn,
+      authToken,
+      apiUrl,
+      lastSyncedAt,
+      syncRevision,
+    });
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      AsyncStorage.setItem(STORAGE_KEY, payload).catch(() => {
+        notify(language === 'en' ? 'Could not save changes to device storage.' : 'Perubahan gagal disimpan ke memori perangkat.');
+      });
+    }, 350);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
   }, [
     tasks,
     memos,
     folders,
     profile,
     memoPreferences,
-    notificationPreferences,
     themePreference,
     language,
     hasOnboarded,
@@ -332,8 +356,18 @@ export function MemoaProvider({ children }: PropsWithChildren) {
     authToken,
     apiUrl,
     lastSyncedAt,
+    syncRevision,
     isReady,
+    notify,
   ]);
+
+  const applySnapshot = useCallback((snapshot: SyncSnapshot) => {
+    if (Array.isArray(snapshot.folders) && snapshot.folders.length) setFolders(snapshot.folders);
+    if (Array.isArray(snapshot.tasks)) setTasks(snapshot.tasks.map(normalizeTask));
+    if (Array.isArray(snapshot.memos)) setMemos(snapshot.memos.map(normalizeMemo));
+    if (typeof snapshot.revision === 'number') setSyncRevision(snapshot.revision);
+    if (typeof snapshot.syncedAt === 'number') setLastSyncedAt(snapshot.syncedAt);
+  }, []);
 
   // Listen to Firebase Auth state safely after authStateReady()
   useEffect(() => {
@@ -347,12 +381,21 @@ export function MemoaProvider({ children }: PropsWithChildren) {
         if (!active) return;
         if (user) {
           setFirebaseUid(user.uid);
-          setProfile(profileFromFirebaseUser(user));
+          const fbProfile = profileFromFirebaseUser(user);
+          setProfile((current) => {
+            if (current.name?.trim()) {
+              return { ...current, email: current.email || fbProfile.email, initials: current.initials || fbProfile.initials };
+            }
+            return fbProfile;
+          });
           setHasOnboarded(true);
           setIsSignedIn(true);
           try {
             const remote = await firebasePullUserData(user.uid);
             if (remote && active) {
+              if (remote.profile?.name) {
+                setProfile((current) => (current.name?.trim() ? { ...current, email: current.email || remote.profile.email } : remote.profile));
+              }
               if (Array.isArray(remote.folders) && remote.folders.length) setFolders(remote.folders);
               if (Array.isArray(remote.tasks)) setTasks(remote.tasks.map(normalizeTask));
               if (Array.isArray(remote.memos)) setMemos(remote.memos.map(normalizeMemo));
@@ -396,31 +439,53 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       }
       setSyncStatus('syncing');
       try {
+        const replace = options?.replace ?? true;
         const snapshot = await apiPushSync(apiUrl, authToken, {
           profile,
           folders,
           tasks,
           memos,
-          replace: options?.replace ?? true,
+          replace,
+          baseRevision: replace ? syncRevision : undefined,
         });
+        if (typeof snapshot.revision === 'number') setSyncRevision(snapshot.revision);
         setLastSyncedAt(snapshot.syncedAt);
         setSyncStatus('synced');
         if (!options?.silent) notify(language === 'en' ? 'Synced with Memoa server' : 'Tersinkron dengan server Memoa');
         return true;
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409 && error.code === 'SYNC_CONFLICT' && error.data) {
+          applySnapshot(error.data as SyncConflictSnapshot);
+          setSyncStatus('synced');
+          notify(
+            language === 'en'
+              ? 'Data changed on another device · loaded the latest version'
+              : 'Data berubah di perangkat lain · versi terbaru dimuat',
+          );
+          return false;
+        }
         setSyncStatus('offline');
-        if (!options?.silent) notify(language === 'en' ? 'Server unreachable · saved locally' : 'Server offline · tersimpan di perangkat');
+        if (!options?.silent) {
+          const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+          notify(
+            language === 'en'
+              ? `Server unreachable · saved locally${detail}`
+              : `Server offline · tersimpan di perangkat${detail}`,
+          );
+        }
         return false;
       }
     },
-    [apiUrl, authToken, firebaseUid, folders, language, memos, notify, profile, tasks],
+    [apiUrl, applySnapshot, authToken, firebaseUid, folders, language, memos, notify, profile, syncRevision, tasks],
   );
 
   // Debounced auto-sync when signed in with Firebase OR local backend token
   useEffect(() => {
     if (!isReady || (!authToken && !firebaseUid)) return;
+    if (autoSyncPausedRef.current) return;
     if (syncTimer.current) clearTimeout(syncTimer.current);
     syncTimer.current = setTimeout(() => {
+      if (autoSyncPausedRef.current) return;
       void syncNow({ silent: true, replace: true });
     }, 1800);
     return () => {
@@ -430,36 +495,47 @@ export function MemoaProvider({ children }: PropsWithChildren) {
 
   const registerAccount = useCallback(
     async (input: { name: string; email: string; password: string }) => {
+      const cleanFolders = defaultFolders;
       if (firebaseConfigured) {
         try {
           const user = await firebaseRegister(input.name, input.email, input.password);
           const nextProfile = profileFromFirebaseUser(user);
+          markDirty();
           setFirebaseUid(user.uid);
           setProfile(nextProfile);
+          setTasks([]);
+          setMemos([]);
+          setFolders(cleanFolders);
           setHasOnboarded(true);
           setIsSignedIn(true);
-          const syncedAt = await firebasePushUserData(user.uid, { profile: nextProfile, folders, tasks, memos });
+          const syncedAt = await firebasePushUserData(user.uid, { profile: nextProfile, folders: cleanFolders, tasks: [], memos: [] });
           setLastSyncedAt(syncedAt);
           setSyncStatus('synced');
           notify(language === 'en' ? 'Firebase account created' : 'Akun Firebase dibuat & tersinkron');
           return { ok: true };
         } catch (err) {
-          return { ok: false, error: err instanceof Error ? err.message : 'Gagal mendaftar ke Firebase.' };
+          return { ok: false, error: firebaseErrorMessage(err, language) };
         }
       }
       try {
         const res = await apiRegister(apiUrl, input);
+        const nextProfile = { name: res.user.name, email: res.user.email, initials: res.user.initials };
+        markDirty();
         setAuthToken(res.token);
-        setProfile({ name: res.user.name, email: res.user.email, initials: res.user.initials });
+        setProfile(nextProfile);
+        setTasks([]);
+        setMemos([]);
+        setFolders(cleanFolders);
         setHasOnboarded(true);
         setIsSignedIn(true);
         const snapshot = await apiPushSync(apiUrl, res.token, {
-          profile: { name: res.user.name, email: res.user.email, initials: res.user.initials },
-          folders,
-          tasks,
-          memos,
+          profile: nextProfile,
+          folders: cleanFolders,
+          tasks: [],
+          memos: [],
           replace: true,
         });
+        if (typeof snapshot.revision === 'number') setSyncRevision(snapshot.revision);
         setLastSyncedAt(snapshot.syncedAt);
         setSyncStatus('synced');
         notify(language === 'en' ? 'Account created & synced' : 'Akun dibuat & tersinkron');
@@ -468,7 +544,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
         return { ok: false, error: err instanceof Error ? err.message : 'Gagal mendaftar ke server.' };
       }
     },
-    [apiUrl, firebaseConfigured, folders, language, memos, notify, tasks],
+    [apiUrl, firebaseConfigured, language, markDirty, notify],
   );
 
   const loginAccount = useCallback(
@@ -483,6 +559,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
           setIsSignedIn(true);
           const remote = await firebasePullUserData(user.uid);
           if (remote) {
+            if (remote.profile?.name) setProfile({ ...nextProfile, ...remote.profile });
             if (Array.isArray(remote.folders) && remote.folders.length) setFolders(remote.folders);
             if (Array.isArray(remote.tasks)) setTasks(remote.tasks.map(normalizeTask));
             if (Array.isArray(remote.memos)) setMemos(remote.memos.map(normalizeMemo));
@@ -495,22 +572,39 @@ export function MemoaProvider({ children }: PropsWithChildren) {
           notify(language === 'en' ? 'Signed in with Firebase' : 'Masuk dengan Firebase');
           return { ok: true };
         } catch (err) {
-          return { ok: false, error: err instanceof Error ? err.message : 'Gagal masuk ke Firebase.' };
+          return { ok: false, error: firebaseErrorMessage(err, language) };
         }
       }
       try {
         const res = await apiLogin(apiUrl, input);
+        const nextProfile = { name: res.user.name, email: res.user.email, initials: res.user.initials };
         setAuthToken(res.token);
-        setProfile({ name: res.user.name, email: res.user.email, initials: res.user.initials });
+        setProfile(nextProfile);
         setHasOnboarded(true);
         setIsSignedIn(true);
         const snapshot = await apiPullSync(apiUrl, res.token);
-        if (snapshot.folders.length) setFolders(snapshot.folders);
-        if (snapshot.tasks.length || snapshot.memos.length) {
+        const hasRemote =
+          snapshot.folders.length > 0 ||
+          snapshot.tasks.length > 0 ||
+          snapshot.memos.length > 0 ||
+          (snapshot.revision ?? 0) > 0;
+        if (hasRemote) {
+          if (snapshot.folders.length) setFolders(snapshot.folders);
           setTasks(snapshot.tasks.map(normalizeTask));
           setMemos(snapshot.memos.map(normalizeMemo));
+          if (typeof snapshot.revision === 'number') setSyncRevision(snapshot.revision);
+          setLastSyncedAt(snapshot.syncedAt);
+        } else {
+          const pushed = await apiPushSync(apiUrl, res.token, {
+            profile: nextProfile,
+            folders,
+            tasks,
+            memos,
+            replace: true,
+          });
+          if (typeof pushed.revision === 'number') setSyncRevision(pushed.revision);
+          setLastSyncedAt(pushed.syncedAt);
         }
-        setLastSyncedAt(snapshot.syncedAt);
         setSyncStatus('synced');
         notify(language === 'en' ? 'Signed in & synced' : 'Masuk & tersinkron');
         return { ok: true };
@@ -521,9 +615,8 @@ export function MemoaProvider({ children }: PropsWithChildren) {
     [apiUrl, firebaseConfigured, folders, language, memos, notify, tasks],
   );
 
-  const loginWithGooglePopup = useCallback(async () => {
-    try {
-      const user = await firebaseLoginWithGooglePopup();
+  const finishGoogleLogin = useCallback(
+    async (user: Awaited<ReturnType<typeof firebaseLoginWithGooglePopup>>) => {
       const nextProfile = profileFromFirebaseUser(user);
       setFirebaseUid(user.uid);
       setProfile(nextProfile);
@@ -531,6 +624,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       setIsSignedIn(true);
       const remote = await firebasePullUserData(user.uid);
       if (remote) {
+        if (remote.profile?.name) setProfile({ ...nextProfile, ...remote.profile });
         if (Array.isArray(remote.folders) && remote.folders.length) setFolders(remote.folders);
         if (Array.isArray(remote.tasks)) setTasks(remote.tasks.map(normalizeTask));
         if (Array.isArray(remote.memos)) setMemos(remote.memos.map(normalizeMemo));
@@ -540,40 +634,33 @@ export function MemoaProvider({ children }: PropsWithChildren) {
         setLastSyncedAt(syncedAt);
       }
       setSyncStatus('synced');
+    },
+    [folders, memos, tasks],
+  );
+
+  const loginWithGooglePopup = useCallback(async () => {
+    try {
+      const user = await firebaseLoginWithGooglePopup();
+      await finishGoogleLogin(user);
       notify(language === 'en' ? 'Signed in with Google' : 'Berhasil masuk dengan Google');
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Login Google dibatalkan atau gagal.' };
+      return { ok: false, error: firebaseErrorMessage(err, language) };
     }
-  }, [folders, language, memos, notify, tasks]);
+  }, [finishGoogleLogin, language, notify]);
 
   const loginWithGoogleToken = useCallback(
     async (idToken: string) => {
       try {
         const user = await firebaseLoginWithGoogleIdToken(idToken);
-        const nextProfile = profileFromFirebaseUser(user);
-        setFirebaseUid(user.uid);
-        setProfile(nextProfile);
-        setHasOnboarded(true);
-        setIsSignedIn(true);
-        const remote = await firebasePullUserData(user.uid);
-        if (remote) {
-          if (Array.isArray(remote.folders) && remote.folders.length) setFolders(remote.folders);
-          if (Array.isArray(remote.tasks)) setTasks(remote.tasks.map(normalizeTask));
-          if (Array.isArray(remote.memos)) setMemos(remote.memos.map(normalizeMemo));
-          setLastSyncedAt(remote.updatedAt || Date.now());
-        } else {
-          const syncedAt = await firebasePushUserData(user.uid, { profile: nextProfile, folders, tasks, memos });
-          setLastSyncedAt(syncedAt);
-        }
-        setSyncStatus('synced');
+        await finishGoogleLogin(user);
         notify(language === 'en' ? 'Signed in with Google' : 'Berhasil masuk dengan Google');
         return { ok: true };
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Login Google gagal.' };
+        return { ok: false, error: firebaseErrorMessage(err, language) };
       }
     },
-    [folders, language, memos, notify, tasks],
+    [finishGoogleLogin, language, notify],
   );
 
   const testBackendConnection = useCallback(
@@ -587,9 +674,29 @@ export function MemoaProvider({ children }: PropsWithChildren) {
   );
 
   const uploadMedia = useCallback(
-    async (uri: string, mimeType: string, filename: string) => {
-      if (!authToken) return null;
-      return apiUploadMedia(apiUrl, authToken, uri, mimeType, filename);
+    async (uri: string, mimeType: string, filename: string): Promise<UploadMediaResult> => {
+      if (!authToken) return { url: null };
+      const result = await apiUploadMedia(apiUrl, authToken, uri, mimeType, filename);
+      if (result.error) {
+        notify(
+          language === 'en'
+            ? `Media upload failed · saved on this device (${result.error})`
+            : `Upload media gagal · disimpan di perangkat (${result.error})`,
+        );
+      }
+      return result;
+    },
+    [apiUrl, authToken, language, notify],
+  );
+
+  const mediaUri = useCallback(
+    <T extends string | null | undefined>(uri: T): T => {
+      if (!uri || !authToken) return uri;
+      const base = apiUrl.replace(/\/+$/, '');
+      if (!uri.startsWith(`${base}/api/media/`)) return uri;
+      if (uri.includes('token=')) return uri;
+      const separator = uri.includes('?') ? '&' : '?';
+      return `${uri}${separator}token=${encodeURIComponent(authToken)}` as T;
     },
     [apiUrl, authToken],
   );
@@ -605,7 +712,6 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       folders,
       profile,
       memoPreferences,
-      notificationPreferences,
       isReady,
       hasOnboarded,
       isSignedIn,
@@ -621,19 +727,26 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       language,
       t,
       addTask: (task) => {
+        markDirty();
         setTasks((items) => [normalizeTask({ ...task, id: makeId(), completed: false }), ...items]);
         notify(t('newTask'));
       },
       updateTask: (id, task) => {
+        markDirty();
         setTasks((items) => items.map((item) => (item.id === id ? normalizeTask({ ...item, ...task }) : item)));
         notify(t('taskUpdated'));
       },
       deleteTask: (id) => {
+        markDirty();
         setTasks((items) => items.filter((item) => item.id !== id));
         notify(t('taskDeleted'));
       },
-      toggleTask: (id) => setTasks((items) => items.map((item) => (item.id === id ? { ...item, completed: !item.completed } : item))),
+      toggleTask: (id) => {
+        markDirty();
+        setTasks((items) => items.map((item) => (item.id === id ? { ...item, completed: !item.completed } : item)));
+      },
       addMemo: (memo) => {
+        markDirty();
         const item = normalizeMemo({ ...memo, id: makeId(), createdAt: language === 'en' ? 'Just now' : 'Baru saja', updatedAt: Date.now() });
         setMemos((items) => [item, ...items]);
         if (!folders.some((folder) => folder.name.toLowerCase() === item.folder.toLowerCase())) {
@@ -642,6 +755,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
         notify(t('newMemo'));
       },
       updateMemo: (id, memo) => {
+        markDirty();
         updateMemoItem(id, memo);
         if (!folders.some((folder) => folder.name.toLowerCase() === memo.folder.toLowerCase())) {
           setFolders((items) => [...items, { id: makeId(), name: memo.folder, color: colorCycle[items.length % colorCycle.length] }]);
@@ -649,18 +763,21 @@ export function MemoaProvider({ children }: PropsWithChildren) {
         notify(t('memoUpdated'));
       },
       deleteMemo: (id) => {
+        markDirty();
         setMemos((items) => items.filter((item) => item.id !== id));
         notify(t('memoDeleted'));
       },
       toggleMemoPin: (id) => {
         const memo = memos.find((item) => item.id === id);
         if (!memo) return;
+        markDirty();
         updateMemoItem(id, { pinned: !memo.pinned });
         notify(memo.pinned ? (language === 'en' ? 'Pin removed' : 'Pin dilepas') : language === 'en' ? 'Memo pinned' : 'Memo disematkan');
       },
       toggleMemoFavorite: (id) => {
         const memo = memos.find((item) => item.id === id);
         if (!memo) return;
+        markDirty();
         updateMemoItem(id, { favorite: !memo.favorite });
         notify(
           memo.favorite
@@ -675,12 +792,14 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       toggleMemoArchive: (id) => {
         const memo = memos.find((item) => item.id === id);
         if (!memo) return;
+        markDirty();
         updateMemoItem(id, { archived: !memo.archived });
         notify(memo.archived ? (language === 'en' ? 'Memo restored' : 'Memo dipulihkan') : language === 'en' ? 'Memo archived' : 'Memo diarsipkan');
       },
       toggleChecklistItem: (memoId, itemId) => {
         const memo = memos.find((item) => item.id === memoId);
         if (!memo) return;
+        markDirty();
         const blocks = memo.blocks.map((block) =>
           block.type === 'task'
             ? { ...block, items: block.items.map((item) => (item.id === itemId ? { ...item, completed: !item.completed } : item)) }
@@ -691,6 +810,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       duplicateMemo: (id) => {
         const memo = memos.find((item) => item.id === id);
         if (!memo) return;
+        markDirty();
         const suffix = language === 'en' ? ' (copy)' : ' (salinan)';
         const duplicate = normalizeMemo({
           ...memo,
@@ -708,6 +828,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       addFolder: (name, color = 'sage') => {
         const cleanName = name.trim();
         if (!cleanName || folders.some((folder) => folder.name.toLowerCase() === cleanName.toLowerCase())) return false;
+        markDirty();
         setFolders((items) => [...items, { id: makeId(), name: cleanName, color }]);
         notify(language === 'en' ? 'Folder created' : 'Folder dibuat');
         return true;
@@ -716,44 +837,61 @@ export function MemoaProvider({ children }: PropsWithChildren) {
         const cleanName = name.trim();
         const current = folders.find((folder) => folder.id === id);
         if (!current || !cleanName || folders.some((folder) => folder.id !== id && folder.name.toLowerCase() === cleanName.toLowerCase())) return false;
+        markDirty();
         setFolders((items) => items.map((folder) => (folder.id === id ? { ...folder, name: cleanName } : folder)));
         setMemos((items) => items.map((memo) => (memo.folder === current.name ? { ...memo, folder: cleanName, updatedAt: Date.now() } : memo)));
+        setTasks((items) => items.map((task) => (task.folder === current.name ? { ...task, folder: cleanName } : task)));
         notify(language === 'en' ? 'Folder renamed' : 'Folder diubah');
         return true;
       },
       deleteFolder: (id) => {
         const current = folders.find((folder) => folder.id === id);
         if (!current) return;
+        markDirty();
         const fallback = current.name === 'Pribadi' ? 'Umum' : 'Pribadi';
         setFolders((items) => {
           const next = items.filter((folder) => folder.id !== id);
           return next.some((folder) => folder.name === fallback) ? next : [...next, { id: makeId(), name: fallback, color: 'sage' }];
         });
         setMemos((items) => items.map((memo) => (memo.folder === current.name ? { ...memo, folder: fallback, updatedAt: Date.now() } : memo)));
+        setTasks((items) => items.map((task) => (task.folder === current.name ? { ...task, folder: fallback } : task)));
         notify(language === 'en' ? 'Folder deleted' : 'Folder dihapus');
       },
       updateProfile: (nextProfile) => {
-        setProfile((current) => {
-          const name = nextProfile.name?.trim() || current.name;
-          return { ...current, ...nextProfile, name, initials: (nextProfile.initials?.trim() || name || current.initials).slice(0, 2).toUpperCase() };
-        });
+        const name = nextProfile.name?.trim() || profile.name;
+        const next: UserProfile = {
+          ...profile,
+          ...nextProfile,
+          name,
+          initials: (nextProfile.initials?.trim() || name || profile.initials).slice(0, 2).toUpperCase(),
+        };
+        markDirty();
+        setProfile(next);
         notify(language === 'en' ? 'Profile saved' : 'Profil disimpan');
+        if (authToken) {
+          void apiUpdateProfile(apiUrl, authToken, { name: next.name, initials: next.initials }).catch(() => {
+            notify(language === 'en' ? 'Profile saved locally · server update failed' : 'Profil tersimpan lokal · gagal memperbarui server');
+          });
+        }
+        if (firebaseUid) {
+          void firebaseUpdateDisplayName(next.name).catch(() => undefined);
+        }
       },
       updateMemoPreferences: (preferences) => setMemoPreferences((current) => ({ ...current, ...preferences })),
-      updateNotificationPreferences: (preferences) => setNotificationPreferences((current) => ({ ...current, ...preferences })),
       restoreDemoData: () => {
+        markDirty();
         setTasks(starterTasks.map((task) => ({ ...task, id: `demo-${makeId()}` })));
         setMemos(demoMemos());
         setFolders(defaultFolders);
         notify(language === 'en' ? 'Demo data restored' : 'Data demo dipulihkan');
       },
       clearLocalData: () => {
+        autoSyncPausedRef.current = true;
         setTasks([]);
         setMemos([]);
         setFolders(defaultFolders);
         setProfile(defaultProfile);
         setMemoPreferences(defaultMemoPreferences);
-        setNotificationPreferences(defaultNotificationPreferences);
         notify(language === 'en' ? 'Local notes and tasks cleared' : 'Catatan dan tugas lokal dihapus');
       },
       setThemePreference,
@@ -762,6 +900,7 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       testBackendConnection,
       syncNow,
       uploadMedia,
+      mediaUri,
       registerAccount,
       loginAccount,
       loginWithGooglePopup,
@@ -773,8 +912,10 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       },
       signOut: () => {
         void firebaseSignOut();
+        autoSyncPausedRef.current = false;
         setFirebaseUid(null);
         setAuthToken(null);
+        setSyncRevision(null);
         setSyncStatus('idle');
         setIsSignedIn(false);
       },
@@ -786,7 +927,6 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       folders,
       profile,
       memoPreferences,
-      notificationPreferences,
       isReady,
       hasOnboarded,
       isSignedIn,
@@ -806,10 +946,12 @@ export function MemoaProvider({ children }: PropsWithChildren) {
       testBackendConnection,
       syncNow,
       uploadMedia,
+      mediaUri,
       registerAccount,
       loginAccount,
       loginWithGooglePopup,
       loginWithGoogleToken,
+      markDirty,
     ],
   );
 
@@ -827,5 +969,4 @@ export function useMemoa() {
   return context;
 }
 
-export const priorityLabel: Record<Priority, string> = { high: 'Tinggi', medium: 'Menengah', low: 'Rendah' };
 export const priorityCopyKey: Record<Priority, CopyKey> = { high: 'high', medium: 'medium', low: 'low' };

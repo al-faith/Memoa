@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { PropsWithChildren, useCallback, useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
   LayoutAnimation,
@@ -21,8 +22,40 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+let reduceMotionPreference = false;
+let reduceMotionInitialized = false;
+const reduceMotionListeners = new Set<(value: boolean) => void>();
+
+function updateReduceMotion(value: boolean) {
+  reduceMotionPreference = value;
+  reduceMotionListeners.forEach((listener) => listener(value));
+}
+
+function ensureReduceMotionSubscription() {
+  if (reduceMotionInitialized) return;
+  reduceMotionInitialized = true;
+  AccessibilityInfo.isReduceMotionEnabled()
+    .then(updateReduceMotion)
+    .catch(() => {});
+  AccessibilityInfo.addEventListener('reduceMotionChanged', updateReduceMotion);
+}
+
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(reduceMotionPreference);
+
+  useEffect(() => {
+    ensureReduceMotionSubscription();
+    reduceMotionListeners.add(setReduced);
+    return () => {
+      reduceMotionListeners.delete(setReduced);
+    };
+  }, []);
+
+  return reduced;
+}
+
 export function triggerLayoutMotion(duration = 200) {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web' || reduceMotionPreference) return;
   LayoutAnimation.configureNext({
     duration,
     create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
@@ -39,10 +72,16 @@ type FadeSlideInProps = PropsWithChildren<{
 }>;
 
 export function FadeSlideIn({ children, delay = 0, distance = 10, duration = 260, style }: FadeSlideInProps) {
+  const reducedMotion = useReducedMotion();
   const [opacity] = useState(() => new Animated.Value(0));
   const [translateY] = useState(() => new Animated.Value(distance));
 
   useEffect(() => {
+    if (reducedMotion) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return;
+    }
     const anim = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
@@ -62,7 +101,7 @@ export function FadeSlideIn({ children, delay = 0, distance = 10, duration = 260
     ]);
     anim.start();
     return () => anim.stop();
-  }, [delay, duration, opacity, translateY]);
+  }, [delay, duration, opacity, reducedMotion, translateY]);
 
   return (
     <Animated.View style={[style, { opacity, transform: [{ translateY }] }]}>
@@ -85,27 +124,32 @@ export function ScalePressable({
   children,
   ...rest
 }: ScalePressableProps) {
+  const reducedMotion = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
 
   const handlePressIn: PressableProps['onPressIn'] = (event) => {
-    Animated.spring(scale, {
-      toValue: scaleTo,
-      damping: 18,
-      stiffness: 320,
-      mass: 0.6,
-      useNativeDriver: true,
-    }).start();
+    if (!reducedMotion) {
+      Animated.spring(scale, {
+        toValue: scaleTo,
+        damping: 18,
+        stiffness: 320,
+        mass: 0.6,
+        useNativeDriver: true,
+      }).start();
+    }
     onPressIn?.(event);
   };
 
   const handlePressOut: PressableProps['onPressOut'] = (event) => {
-    Animated.spring(scale, {
-      toValue: 1,
-      damping: 16,
-      stiffness: 260,
-      mass: 0.7,
-      useNativeDriver: true,
-    }).start();
+    if (!reducedMotion) {
+      Animated.spring(scale, {
+        toValue: 1,
+        damping: 16,
+        stiffness: 260,
+        mass: 0.7,
+        useNativeDriver: true,
+      }).start();
+    }
     onPressOut?.(event);
   };
 
@@ -123,10 +167,15 @@ export function ScalePressable({
  * bleed through or show gray elevation artifacts during tab switches).
  */
 export function TabFadeWrapper({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  const reducedMotion = useReducedMotion();
   const [translateY] = useState(() => new Animated.Value(0));
 
   useFocusEffect(
     useCallback(() => {
+      if (reducedMotion) {
+        translateY.setValue(0);
+        return;
+      }
       translateY.setValue(8);
       const anim = Animated.spring(translateY, {
         toValue: 0,
@@ -137,7 +186,7 @@ export function TabFadeWrapper({ children, style }: PropsWithChildren<{ style?: 
       });
       anim.start();
       return () => anim.stop();
-    }, [translateY]),
+    }, [reducedMotion, translateY]),
   );
 
   return (
@@ -162,17 +211,24 @@ export function AnimatedProgressBar({
   borderRadius?: number;
   style?: StyleProp<ViewStyle>;
 }) {
+  const reducedMotion = useReducedMotion();
   const clamped = Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0));
   const [animated] = useState(() => new Animated.Value(clamped));
 
   useEffect(() => {
-    Animated.timing(animated, {
+    if (reducedMotion) {
+      animated.setValue(clamped);
+      return;
+    }
+    const animation = Animated.timing(animated, {
       toValue: clamped,
       duration: 360,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
-    }).start();
-  }, [animated, clamped]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [animated, clamped, reducedMotion]);
 
   const width = animated.interpolate({
     inputRange: [0, 100],
@@ -208,6 +264,7 @@ export function AnimatedSegmentedControl<T extends string>({
   colors: ThemeColors;
   style?: StyleProp<ViewStyle>;
 }) {
+  const reducedMotion = useReducedMotion();
   const [containerWidth, setContainerWidth] = useState(0);
   const activeIndex = Math.max(0, options.findIndex((opt) => opt.value === value));
   const [translateX] = useState(() => new Animated.Value(0));
@@ -216,14 +273,20 @@ export function AnimatedSegmentedControl<T extends string>({
 
   useEffect(() => {
     if (itemWidth <= 0) return;
-    Animated.spring(translateX, {
+    if (reducedMotion) {
+      translateX.setValue(activeIndex * itemWidth);
+      return;
+    }
+    const animation = Animated.spring(translateX, {
       toValue: activeIndex * itemWidth,
       damping: 20,
       stiffness: 240,
       mass: 0.72,
       useNativeDriver: true,
-    }).start();
-  }, [activeIndex, itemWidth, translateX]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [activeIndex, itemWidth, reducedMotion, translateX]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;

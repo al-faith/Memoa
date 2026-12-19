@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Brand } from '../components/Brand';
 import { FadeSlideIn, ScalePressable, triggerLayoutMotion } from '../components/Motion';
@@ -64,17 +64,35 @@ export default function Welcome() {
         </FadeSlideIn>
         <View style={styles.dots}>
           {slides.map((_, index) => (
-            <View
+            <Pressable
               key={index}
-              style={[
-                styles.dot,
-                { backgroundColor: colors.tag, opacity: index === step ? 1 : 0.45 },
-                index === step && { width: 24, backgroundColor: colors.surface },
-              ]}
-            />
+              onPress={() => {
+                if (index === step) return;
+                triggerLayoutMotion(180);
+                setStep(index);
+              }}
+              hitSlop={10}
+              style={styles.dotHit}
+              accessibilityRole="button"
+              accessibilityState={{ selected: index === step }}
+              accessibilityLabel={language === 'en' ? `Slide ${index + 1} of ${slides.length}` : `Slide ${index + 1} dari ${slides.length}`}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: colors.tag, opacity: index === step ? 1 : 0.45 },
+                  index === step && { width: 24, backgroundColor: colors.surface },
+                ]}
+              />
+            </Pressable>
           ))}
         </View>
-        <ScalePressable onPress={next} style={[styles.nextButton, { backgroundColor: colors.surface }]} accessibilityRole="button">
+        <ScalePressable
+          onPress={next}
+          style={[styles.nextButton, { backgroundColor: colors.surface }]}
+          accessibilityRole="button"
+          accessibilityLabel={copy(language, step === slides.length - 1 ? 'start' : 'next')}
+        >
           <Text style={[styles.nextText, { color: colors.text }]}>{copy(language, step === slides.length - 1 ? 'start' : 'next')}</Text>
           <Feather name="arrow-right" size={18} color={colors.text} />
         </ScalePressable>
@@ -94,7 +112,8 @@ const styles = StyleSheet.create({
   orbLeft: { width: 190, height: 190, left: -80, bottom: -70 },
   orbRight: { width: 170, height: 170, right: -85, top: 40 },
   message: { fontSize: 23, fontWeight: '800', textAlign: 'center', lineHeight: 31 },
-  dots: { flexDirection: 'row', gap: 8, marginVertical: 28 },
+  dots: { flexDirection: 'row', gap: 4, marginVertical: 22 },
+  dotHit: { minWidth: 28, minHeight: 32, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   dot: { height: 8, width: 8, borderRadius: 8 },
   nextButton: { width: 164, height: 52, borderRadius: 28, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
   nextText: { fontSize: 17, fontWeight: '800' },

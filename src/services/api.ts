@@ -28,17 +28,55 @@ export type SyncSnapshot = {
   folders: MemoFolder[];
   tasks: Task[];
   memos: Memo[];
+  revision?: number;
   syncedAt: number;
 };
+
+export type SyncConflictSnapshot = SyncSnapshot & {
+  code: 'SYNC_CONFLICT';
+  error: string;
+};
+
+export type UploadMediaResult = {
+  url: string | null;
+  error?: string;
+};
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  data?: unknown;
+
+  constructor(message: string, status = 0, data?: unknown, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
+function baseUrlOf(baseUrl: string) {
+  return baseUrl.replace(/\/+$/, '');
+}
 
 async function requestJson<T>(url: string, init: RequestInit = {}, timeoutMs = 6000): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
+    let res: Response;
+    try {
+      res = await fetch(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new ApiError('Permintaan ke server melebihi batas waktu. Coba lagi.', 0);
+      }
+      throw new ApiError('Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.', 0);
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error((data as { error?: string }).error || `Request gagal (${res.status})`);
+      const payload = data as { error?: string; code?: string };
+      throw new ApiError(payload.error || `Request gagal (${res.status})`, res.status, data, payload.code);
     }
     return data as T;
   } finally {
@@ -48,7 +86,7 @@ async function requestJson<T>(url: string, init: RequestInit = {}, timeoutMs = 6
 
 export async function apiCheckHealth(baseUrl: string): Promise<boolean> {
   try {
-    const data = await requestJson<{ ok?: boolean }>(`${baseUrl.replace(/\/+$/, '')}/api/health`, {}, 3500);
+    const data = await requestJson<{ ok?: boolean }>(`${baseUrlOf(baseUrl)}/api/health`, {}, 3500);
     return Boolean(data.ok);
   } catch {
     return false;
@@ -59,7 +97,7 @@ export async function apiRegister(
   baseUrl: string,
   payload: { name: string; email: string; password: string },
 ): Promise<AuthResponse> {
-  return requestJson<AuthResponse>(`${baseUrl.replace(/\/+$/, '')}/api/auth/register`, {
+  return requestJson<AuthResponse>(`${baseUrlOf(baseUrl)}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -70,15 +108,27 @@ export async function apiLogin(
   baseUrl: string,
   payload: { email: string; password: string },
 ): Promise<AuthResponse> {
-  return requestJson<AuthResponse>(`${baseUrl.replace(/\/+$/, '')}/api/auth/login`, {
+  return requestJson<AuthResponse>(`${baseUrlOf(baseUrl)}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 }
 
+export async function apiUpdateProfile(
+  baseUrl: string,
+  token: string,
+  payload: Partial<UserProfile>,
+): Promise<{ user: { id: string; name: string; email: string; initials: string } }> {
+  return requestJson(`${baseUrlOf(baseUrl)}/api/auth/profile`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function apiPullSync(baseUrl: string, token: string): Promise<SyncSnapshot> {
-  return requestJson<SyncSnapshot>(`${baseUrl.replace(/\/+$/, '')}/api/sync`, {
+  return requestJson<SyncSnapshot>(`${baseUrlOf(baseUrl)}/api/sync`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -87,13 +137,33 @@ export async function apiPullSync(baseUrl: string, token: string): Promise<SyncS
 export async function apiPushSync(
   baseUrl: string,
   token: string,
-  payload: { profile: UserProfile; folders: MemoFolder[]; tasks: Task[]; memos: Memo[]; replace?: boolean },
+  payload: {
+    profile: UserProfile;
+    folders: MemoFolder[];
+    tasks: Task[];
+    memos: Memo[];
+    replace?: boolean;
+    baseRevision?: number | null;
+  },
 ): Promise<SyncSnapshot> {
-  return requestJson<SyncSnapshot>(`${baseUrl.replace(/\/+$/, '')}/api/sync`, {
+  return requestJson<SyncSnapshot>(`${baseUrlOf(baseUrl)}/api/sync`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
   });
+}
+
+export async function apiDeleteMedia(baseUrl: string, token: string, filename: string): Promise<boolean> {
+  if (!token || !filename) return false;
+  try {
+    await requestJson(`${baseUrlOf(baseUrl)}/api/media/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function apiUploadMedia(
@@ -102,24 +172,43 @@ export async function apiUploadMedia(
   uri: string,
   mimeType: string,
   filename: string,
-): Promise<string | null> {
-  if (!token || !uri || uri.startsWith('http://') || uri.startsWith('https://')) return null;
+): Promise<UploadMediaResult> {
+  if (!token || !uri || uri.startsWith('http://') || uri.startsWith('https://')) {
+    return { url: null };
+  }
+  const endpoint = `${baseUrlOf(baseUrl)}/api/media/upload`;
   try {
-    const response = await fetch(uri);
-    const blob = await response.blob();
-    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/media/upload`, {
+    if (Platform.OS === 'web') {
+      const blobResponse = await fetch(uri);
+      const blob = await blobResponse.blob();
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': mimeType || blob.type || 'application/octet-stream',
+          'X-Filename': encodeURIComponent(filename || 'media'),
+        },
+        body: blob,
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok) return { url: null, error: data.error || `Upload gagal (${res.status})` };
+      return { url: data.url ?? null };
+    }
+
+    const { File } = await import('expo-file-system');
+    const base64 = await new File(uri).base64();
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'Content-Type': mimeType || blob.type || 'application/octet-stream',
-        'X-Filename': encodeURIComponent(filename || 'media'),
+        'Content-Type': 'application/json',
       },
-      body: blob,
+      body: JSON.stringify({ filename: filename || 'media', mimeType, base64 }),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { url?: string };
-    return data.url ?? null;
-  } catch {
-    return null;
+    const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+    if (!res.ok) return { url: null, error: data.error || `Upload gagal (${res.status})` };
+    return { url: data.url ?? null };
+  } catch (error) {
+    return { url: null, error: error instanceof Error ? error.message : 'Upload gagal' };
   }
 }

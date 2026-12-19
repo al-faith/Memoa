@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderFilter } from '../../components/FolderFilter';
 import { MemoCard } from '../../components/MemoCard';
@@ -14,11 +14,22 @@ type Scope = 'all' | 'pinned' | 'favorite' | 'archived';
 export default function MemosScreen() {
   const { memos, folders, memoPreferences, toggleMemoPin, toggleMemoFavorite, colors, language, t } = useMemoa();
   const insets = useSafeAreaInsets();
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const params = useLocalSearchParams<{ q?: string }>();
+  const paramQuery = typeof params.q === 'string' ? params.q : '';
+  const [searchOpen, setSearchOpen] = useState(Boolean(paramQuery));
+  const [query, setQuery] = useState(paramQuery);
   const [folder, setFolder] = useState('__all__');
   const [scope, setScope] = useState<Scope>('all');
+  const [appliedParam, setAppliedParam] = useState(paramQuery);
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+
+  if (paramQuery !== appliedParam) {
+    setAppliedParam(paramQuery);
+    if (paramQuery) {
+      setQuery(paramQuery);
+      setSearchOpen(true);
+    }
+  }
 
   const scopes: { value: Scope; id: string; en: string }[] = [
     { value: 'all', id: 'Semua', en: 'All' },
@@ -70,6 +81,7 @@ export default function MemosScreen() {
                 placeholder={t('searchMemos')}
                 placeholderTextColor={colors.muted}
                 style={[styles.searchInput, { color: colors.text }]}
+                accessibilityLabel={t('searchMemos')}
               />
             </View>
           ) : (
@@ -90,50 +102,65 @@ export default function MemosScreen() {
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: fabBottom + 86 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {/* Single Clean Scope Row */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow} style={styles.scopeScroll}>
-            {scopes.map((item) => {
-              const active = scope === item.value;
-              return (
-                <ScalePressable
-                  key={item.value}
-                  onPress={() => {
-                    triggerLayoutMotion(180);
-                    setScope(item.value);
-                  }}
-                  style={[
-                    styles.scopePill,
-                    { backgroundColor: active ? colors.primary : colors.surfaceSoft },
-                  ]}
-                >
-                  <Text style={[styles.scopeText, { color: active ? colors.onPrimary : colors.muted }]}>
-                    {language === 'en' ? item.en : item.id}
-                  </Text>
-                </ScalePressable>
-              );
-            })}
-          </ScrollView>
+        <FlatList
+          data={shownMemos}
+          keyExtractor={(memo) => memo.id}
+          contentContainerStyle={[styles.content, { paddingBottom: fabBottom + 86 }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={9}
+          removeClippedSubviews
+          ListHeaderComponent={
+            <>
+              {/* Single Clean Scope Row */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow} style={styles.scopeScroll}>
+                {scopes.map((item) => {
+                  const active = scope === item.value;
+                  const label = language === 'en' ? item.en : item.id;
+                  return (
+                    <ScalePressable
+                      key={item.value}
+                      onPress={() => {
+                        triggerLayoutMotion(180);
+                        setScope(item.value);
+                      }}
+                      style={[
+                        styles.scopePill,
+                        { backgroundColor: active ? colors.primary : colors.surfaceSoft },
+                      ]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={label}
+                    >
+                      <Text style={[styles.scopeText, { color: active ? colors.onPrimary : colors.muted }]}>
+                        {label}
+                      </Text>
+                    </ScalePressable>
+                  );
+                })}
+              </ScrollView>
 
-          {/* Subtle Folder Filter */}
-          {categories.length > 0 && (
-            <View style={styles.folderBar}>
-              <FolderFilter
-                folders={categories}
-                selected={folder}
-                onSelect={(next) => {
-                  triggerLayoutMotion(180);
-                  setFolder(next);
-                }}
-                colors={colors}
-                allLabel={t('all')}
-              />
-            </View>
-          )}
-
-          {/* Calm List of Memos */}
-          {shownMemos.map((memo, idx) => (
-            <FadeSlideIn key={memo.id} delay={Math.min(idx * 35, 200)} distance={8}>
+              {/* Subtle Folder Filter */}
+              {categories.length > 0 && (
+                <View style={styles.folderBar}>
+                  <FolderFilter
+                    folders={categories}
+                    selected={folder}
+                    onSelect={(next) => {
+                      triggerLayoutMotion(180);
+                      setFolder(next);
+                    }}
+                    colors={colors}
+                    allLabel={t('all')}
+                  />
+                </View>
+              )}
+            </>
+          }
+          renderItem={({ item: memo, index: idx }) => (
+            <FadeSlideIn delay={Math.min(idx * 35, 200)} distance={8}>
               <MemoCard
                 memo={memo}
                 compact={memoPreferences.compact}
@@ -142,12 +169,11 @@ export default function MemosScreen() {
                 onFavorite={() => toggleMemoFavorite(memo.id)}
               />
             </FadeSlideIn>
-          ))}
-
-          {shownMemos.length === 0 && (
-            <EmptyScope scope={scope} query={query} onCreate={() => router.push('/memo-form')} colors={colors} language={language} />
           )}
-        </ScrollView>
+          ListEmptyComponent={
+            <EmptyScope scope={scope} query={query} onCreate={() => router.push('/memo-form')} colors={colors} language={language} />
+          }
+        />
 
         <ScalePressable
           onPress={() => router.push('/memo-form')}
@@ -165,7 +191,7 @@ export default function MemosScreen() {
 
 function RoundIcon({ name, onPress, colors, label }: { name: 'search' | 'folder' | 'x'; onPress: () => void; colors: ReturnType<typeof useMemoa>['colors']; label: string }) {
   return (
-    <ScalePressable onPress={onPress} style={[styles.roundIcon, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={label}>
+    <ScalePressable onPress={onPress} style={[styles.roundIcon, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={label}>
       <Feather name={name} color={colors.text} size={17} />
     </ScalePressable>
   );
@@ -197,7 +223,7 @@ function EmptyScope({ scope, query, onCreate, colors, language }: { scope: Scope
       <Text style={[styles.emptyTitle, { color: colors.text }]}>{copy[0]}</Text>
       <Text style={[styles.emptyBody, { color: colors.muted }]}>{copy[1]}</Text>
       {scope === 'all' && !query && (
-        <ScalePressable onPress={onCreate} style={[styles.emptyCta, { backgroundColor: colors.primary }]}>
+        <ScalePressable onPress={onCreate} style={[styles.emptyCta, { backgroundColor: colors.primary }]} accessibilityRole="button">
           <Text style={[styles.emptyCtaText, { color: colors.onPrimary }]}>{language === 'en' ? 'New note' : 'Tulis catatan'}</Text>
         </ScalePressable>
       )}

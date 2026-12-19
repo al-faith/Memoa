@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useMemoa } from '../context/MemoaContext';
 import { ThemeColors } from '../theme/tokens';
 import {
   MemoAudioBlock,
@@ -30,7 +31,16 @@ import {
   MemoTextBlock,
   MemoVideoBlock,
 } from '../types';
-import { makeMemoBlockId, resolveFontFamily } from '../utils/memoBlocks';
+import {
+  DRAWING_VIEWBOX_HEIGHT,
+  DRAWING_VIEWBOX_WIDTH,
+  MAX_DRAWING_POINTS,
+  MAX_DRAWING_STROKES,
+  drawingPathFromPoints,
+  drawingPointFromTouch,
+  makeMemoBlockId,
+  resolveFontFamily,
+} from '../utils/memoBlocks';
 
 type Language = 'id' | 'en';
 type MediaSource = 'gallery' | 'camera';
@@ -75,6 +85,7 @@ export function MemoBlockCanvas({
   minHeight = 520,
 }: MemoBlockCanvasProps) {
   const [canvasWidth, setCanvasWidth] = useState(0);
+  const { mediaUri } = useMemoa();
   const copy = (id: string, en: string) => (language === 'en' ? en : id);
   const canvasHeight = useMemo(
     () => Math.max(minHeight, ...blocks.map((block) => block.y + block.height + 40)),
@@ -122,6 +133,7 @@ export function MemoBlockCanvas({
             canvasHeight={canvasHeight}
             colors={colors}
             language={language}
+            mediaUri={mediaUri}
             selected={selectedId === block.id}
             readOnly={readOnly}
             recording={recordingBlockId === block.id}
@@ -156,6 +168,7 @@ type CanvasBlockProps = {
   canvasHeight: number;
   colors: ThemeColors;
   language: Language;
+  mediaUri: <T extends string | null | undefined>(uri: T) => T;
   selected: boolean;
   readOnly: boolean;
   recording: boolean;
@@ -175,6 +188,7 @@ function CanvasBlock({
   canvasHeight,
   colors,
   language,
+  mediaUri,
   selected,
   readOnly,
   recording,
@@ -289,6 +303,7 @@ function CanvasBlock({
           block={block}
           colors={colors}
           language={language}
+          mediaUri={mediaUri}
           readOnly={readOnly}
           recording={recording}
           onChange={onChange}
@@ -316,6 +331,7 @@ function CanvasBlockContent({
   block,
   colors,
   language,
+  mediaUri,
   readOnly,
   recording,
   onChange,
@@ -325,13 +341,13 @@ function CanvasBlockContent({
   onAudioPress,
 }: Pick<
   CanvasBlockProps,
-  'block' | 'colors' | 'language' | 'readOnly' | 'recording' | 'onChange' | 'onRequestImage' | 'onRequestVideo' | 'onRequestRecording' | 'onAudioPress'
+  'block' | 'colors' | 'language' | 'mediaUri' | 'readOnly' | 'recording' | 'onChange' | 'onRequestImage' | 'onRequestVideo' | 'onRequestRecording' | 'onAudioPress'
 >) {
   if (block.type === 'text') return <TextBlockView block={block} colors={colors} language={language} readOnly={readOnly} onChange={onChange} />;
   if (block.type === 'list') return <ListBlockView block={block} colors={colors} language={language} readOnly={readOnly} onChange={onChange} />;
   if (block.type === 'table') return <TableBlockView block={block} colors={colors} language={language} readOnly={readOnly} onChange={onChange} />;
-  if (block.type === 'image') return <ImageBlockView block={block} colors={colors} language={language} readOnly={readOnly} onRequestImage={onRequestImage} />;
-  if (block.type === 'video') return <VideoBlockView block={block} colors={colors} language={language} readOnly={readOnly} onRequestVideo={onRequestVideo} />;
+  if (block.type === 'image') return <ImageBlockView block={block} colors={colors} language={language} mediaUri={mediaUri} readOnly={readOnly} onRequestImage={onRequestImage} />;
+  if (block.type === 'video') return <VideoBlockView block={block} colors={colors} language={language} mediaUri={mediaUri} readOnly={readOnly} onRequestVideo={onRequestVideo} />;
   if (block.type === 'audio') return <AudioBlockView block={block} colors={colors} language={language} recording={recording} onRequestRecording={onRequestRecording} onAudioPress={onAudioPress} />;
   if (block.type === 'drawing') return <DrawingBlockView block={block} colors={colors} language={language} readOnly={readOnly} onChange={onChange} />;
   if (block.type === 'quote') return <QuoteBlockView block={block} colors={colors} language={language} readOnly={readOnly} onChange={onChange} />;
@@ -421,12 +437,12 @@ function TableBlockView({ block, colors, readOnly, onChange }: { block: MemoTabl
   );
 }
 
-function ImageBlockView({ block, colors, language, readOnly, onRequestImage }: { block: MemoImageBlock; colors: ThemeColors; language: Language; readOnly: boolean; onRequestImage?: (blockId: string, source: MediaSource) => void }) {
+function ImageBlockView({ block, colors, language, mediaUri, readOnly, onRequestImage }: { block: MemoImageBlock; colors: ThemeColors; language: Language; mediaUri: <T extends string | null | undefined>(uri: T) => T; readOnly: boolean; onRequestImage?: (blockId: string, source: MediaSource) => void }) {
   const copy = (id: string, en: string) => (language === 'en' ? en : id);
   if (block.uri) {
     return (
       <View style={styles.imageWrap}>
-        <Image source={{ uri: block.uri }} resizeMode="cover" style={styles.image} />
+        <Image source={{ uri: mediaUri(block.uri) || block.uri }} resizeMode="cover" style={styles.image} />
         {!!block.caption && <Text numberOfLines={1} style={[styles.imageCaption, { color: colors.text, backgroundColor: colors.surface }]}>{block.caption}</Text>}
       </View>
     );
@@ -445,14 +461,15 @@ function ImageBlockView({ block, colors, language, readOnly, onRequestImage }: {
   );
 }
 
-function VideoBlockView({ block, colors, language, readOnly, onRequestVideo }: { block: MemoVideoBlock; colors: ThemeColors; language: Language; readOnly: boolean; onRequestVideo?: (blockId: string, source: MediaSource) => void }) {
+function VideoBlockView({ block, colors, language, mediaUri, readOnly, onRequestVideo }: { block: MemoVideoBlock; colors: ThemeColors; language: Language; mediaUri: <T extends string | null | undefined>(uri: T) => T; readOnly: boolean; onRequestVideo?: (blockId: string, source: MediaSource) => void }) {
   const copy = (id: string, en: string) => (language === 'en' ? en : id);
   if (block.uri) {
+    const displayUri = mediaUri(block.uri) || block.uri;
     if (Platform.OS === 'web') {
-      return <View style={styles.imageWrap}>{createElement('video', { src: block.uri, controls: true, style: { width: '100%', height: '100%', objectFit: 'cover' } })}</View>;
+      return <View style={styles.imageWrap}>{createElement('video', { src: displayUri, controls: true, style: { width: '100%', height: '100%', objectFit: 'cover' } })}</View>;
     }
     return (
-      <Pressable onPress={() => block.uri && Linking.openURL(block.uri).catch(() => undefined)} style={[styles.mediaPlaceholder, { backgroundColor: colors.primaryStrong }]}>
+      <Pressable onPress={() => Linking.openURL(displayUri).catch(() => undefined)} style={[styles.mediaPlaceholder, { backgroundColor: colors.primaryStrong }]}>
         <Feather name="play-circle" size={28} color={colors.onPrimary} />
         <Text numberOfLines={1} style={[styles.placeholderTitle, { color: colors.onPrimary }]}>{block.caption || 'Video'}</Text>
       </Pressable>
@@ -491,29 +508,57 @@ function AudioBlockView({ block, colors, language, recording, onRequestRecording
 function DrawingBlockView({ block, colors, language, readOnly, onChange }: { block: MemoDrawingBlock; colors: ThemeColors; language: Language; readOnly: boolean; onChange: (b: MemoBlock) => void }) {
   const [draft, setDraft] = useState<MemoDrawingStroke | null>(null);
   const draftRef = useRef<MemoDrawingStroke | null>(null);
+  const layoutRef = useRef({ width: 0, height: 0 });
+  const latestRef = useRef({ block, onChange, readOnly, color: block.color || colors.primary, strokeWidth: block.strokeWidth ?? 3, language });
+  const { notify } = useMemoa();
   const [drawingResponder, setDrawingResponder] = useState<ReturnType<typeof PanResponder.create> | null>(null);
   const copy = (id: string, en: string) => (language === 'en' ? en : id);
 
   useEffect(() => {
+    latestRef.current = { block, onChange, readOnly, color: block.color || colors.primary, strokeWidth: block.strokeWidth ?? 3, language };
+  });
+
+  useEffect(() => {
+    const toPoint = (locationX: number, locationY: number) => {
+      const layout = layoutRef.current;
+      return drawingPointFromTouch(locationX, locationY, layout.width, layout.height);
+    };
     setDrawingResponder(
       PanResponder.create({
-        onStartShouldSetPanResponder: () => !readOnly,
-        onMoveShouldSetPanResponder: () => !readOnly,
+        onStartShouldSetPanResponder: () => !latestRef.current.readOnly,
+        onMoveShouldSetPanResponder: () => !latestRef.current.readOnly,
         onPanResponderGrant: (event) => {
-          const point = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
-          const stroke: MemoDrawingStroke = { id: makeMemoBlockId('stroke'), color: block.color || colors.primary, width: block.strokeWidth ?? 3, points: [point] };
+          const point = toPoint(event.nativeEvent.locationX, event.nativeEvent.locationY);
+          const stroke: MemoDrawingStroke = {
+            id: makeMemoBlockId('stroke'),
+            color: latestRef.current.color,
+            width: latestRef.current.strokeWidth,
+            points: [point],
+          };
           draftRef.current = stroke;
           setDraft(stroke);
         },
         onPanResponderMove: (event) => {
           if (!draftRef.current) return;
-          const point = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
+          if (draftRef.current.points.length >= MAX_DRAWING_POINTS) return;
+          const point = toPoint(event.nativeEvent.locationX, event.nativeEvent.locationY);
           const next = { ...draftRef.current, points: [...draftRef.current.points, point] };
           draftRef.current = next;
           setDraft(next);
         },
         onPanResponderRelease: () => {
-          if (draftRef.current && draftRef.current.points.length > 1) onChange({ ...block, strokes: [...block.strokes, draftRef.current] });
+          const current = latestRef.current;
+          if (draftRef.current && draftRef.current.points.length > 1) {
+            if (current.block.strokes.length >= MAX_DRAWING_STROKES) {
+              notify(
+                current.language === 'en'
+                  ? `Maximum ${MAX_DRAWING_STROKES} strokes per block.`
+                  : `Maksimal ${MAX_DRAWING_STROKES} coretan per blok.`,
+              );
+            } else {
+              current.onChange({ ...current.block, strokes: [...current.block.strokes, draftRef.current] });
+            }
+          }
           draftRef.current = null;
           setDraft(null);
         },
@@ -523,20 +568,32 @@ function DrawingBlockView({ block, colors, language, readOnly, onChange }: { blo
         },
       }),
     );
-  }, [block, colors.primary, onChange, readOnly]);
+  }, [notify]);
 
   const strokes = draft ? [...block.strokes, draft] : block.strokes;
   return (
-    <View style={[styles.drawing, { backgroundColor: colors.input }]} {...(!readOnly ? (drawingResponder?.panHandlers ?? {}) : {})}>
+    <View
+      style={[styles.drawing, { backgroundColor: colors.input }]}
+      onLayout={(event) => {
+        layoutRef.current = { width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height };
+      }}
+      {...(!readOnly ? (drawingResponder?.panHandlers ?? {}) : {})}
+    >
       {strokes.length === 0 && (
         <View pointerEvents="none" style={styles.drawingHint}>
           <MaterialCommunityIcons name="draw" size={20} color={colors.primary} />
           <Text style={[styles.drawingHintText, { color: colors.muted }]}>{copy('Coret di sini', 'Draw here')}</Text>
         </View>
       )}
-      <Svg width="100%" height="100%" pointerEvents="none">
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox={`0 0 ${DRAWING_VIEWBOX_WIDTH} ${DRAWING_VIEWBOX_HEIGHT}`}
+        preserveAspectRatio="none"
+        pointerEvents="none"
+      >
         {strokes.map((stroke) => (
-          <Path key={stroke.id} d={toSvgPath(stroke.points)} stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <Path key={stroke.id} d={drawingPathFromPoints(stroke.points)} stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
         ))}
       </Svg>
     </View>
@@ -591,12 +648,6 @@ function typeMeta(type: MemoBlock['type'], language: Language) {
   const id: Record<MemoBlock['type'], string> = { text: 'Teks', list: 'List', table: 'Tabel', image: 'Foto', video: 'Video', audio: 'Audio', drawing: 'Coretan', task: 'Tugas', quote: 'Kutipan', divider: 'Garis' };
   const en: Record<MemoBlock['type'], string> = { text: 'Text', list: 'List', table: 'Table', image: 'Photo', video: 'Video', audio: 'Audio', drawing: 'Doodle', task: 'Task', quote: 'Quote', divider: 'Line' };
   return language === 'en' ? en[type] : id[type];
-}
-
-function toSvgPath(points: { x: number; y: number }[]) {
-  if (!points.length) return '';
-  const [first, ...rest] = points;
-  return `M ${first.x.toFixed(1)} ${first.y.toFixed(1)} ${rest.map((point) => `L ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')}`;
 }
 
 const styles = StyleSheet.create({

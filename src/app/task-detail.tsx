@@ -1,9 +1,10 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FadeSlideIn, ScalePressable } from '../components/Motion';
 import { priorityCopyKey, useMemoa } from '../context/MemoaContext';
+import { showAlert } from '../utils/alert';
 import { formatTaskDate, isOverdueTask } from '../utils/task';
 
 export default function TaskDetail() {
@@ -14,13 +15,13 @@ export default function TaskDetail() {
   const l = (indonesian: string, english: string) => language === 'en' ? english : indonesian;
   const overdue = isOverdueTask(task);
 
-  const remove = () => Alert.alert(t('deleteTask'), t('deleteTaskBody'), [
+  const remove = () => showAlert(t('deleteTask'), t('deleteTaskBody'), [
     { text: t('cancel'), style: 'cancel' },
     { text: t('delete'), style: 'destructive', onPress: () => { deleteTask(task.id); router.back(); } },
   ]);
 
   return <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
-    <View style={styles.topbar}><ScalePressable onPress={() => router.back()} style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surface }]}><Feather name="arrow-left" size={20} color={colors.text} /></ScalePressable><View style={styles.actions}><ScalePressable onPress={() => router.push({ pathname: '/task-form', params: { id: task.id } })} style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surface }]}><Feather name="edit-3" size={18} color={colors.text} /></ScalePressable><ScalePressable onPress={remove} style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surface }]}><Feather name="trash-2" size={18} color={colors.danger} /></ScalePressable></View></View>
+    <View style={styles.topbar}><ScalePressable onPress={() => router.back()} style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surface }]} accessibilityRole="button" accessibilityLabel={t('back')}><Feather name="arrow-left" size={20} color={colors.text} /></ScalePressable><View style={styles.actions}><ScalePressable onPress={() => router.push({ pathname: '/task-form', params: { id: task.id } })} style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surface }]} accessibilityRole="button" accessibilityLabel={t('editTask')}><Feather name="edit-3" size={18} color={colors.text} /></ScalePressable><ScalePressable onPress={remove} style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surface }]} accessibilityRole="button" accessibilityLabel={t('deleteTask')}><Feather name="trash-2" size={18} color={colors.danger} /></ScalePressable></View></View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <FadeSlideIn distance={8}>
       <View style={[styles.badge, { backgroundColor: colors.tag }]}><MaterialCommunityIcons name="folder-outline" size={14} color={colors.text} /><Text style={[styles.badgeText, { color: colors.text }]}>{task.folder}</Text></View>
@@ -32,7 +33,7 @@ export default function TaskDetail() {
         <Info icon="flag" title={t('priority')} value={t(priorityCopyKey[task.priority])} colors={colors} />
       </View>
       {task.notes ? <View style={[styles.notesCard, { backgroundColor: colors.surfaceSoft }]}><Feather name="align-left" size={16} color={colors.primary} /><View style={styles.notesCopy}><Text style={[styles.notesLabel, { color: colors.text }]}>{l('Catatan kecil', 'Small note')}</Text><Text style={[styles.notesText, { color: colors.muted }]}>{task.notes}</Text></View></View> : null}
-      <ScalePressable onPress={() => toggleTask(task.id)} style={[styles.completeButton, { backgroundColor: task.completed ? colors.tag : colors.primary }]}><Feather name={task.completed ? 'check-circle' : 'circle'} color={task.completed ? colors.success : colors.onPrimary} size={20} /><Text style={[styles.completeText, { color: task.completed ? colors.text : colors.onPrimary }]}>{task.completed ? t('completedTask') : t('completeTask')}</Text></ScalePressable>
+      <ScalePressable onPress={() => toggleTask(task.id)} style={[styles.completeButton, { backgroundColor: task.completed ? colors.tag : colors.primary }]} accessibilityRole="button" accessibilityState={{ checked: task.completed }} accessibilityLabel={task.completed ? t('completedTask') : t('completeTask')}><Feather name={task.completed ? 'check-circle' : 'circle'} color={task.completed ? colors.success : colors.onPrimary} size={20} /><Text style={[styles.completeText, { color: task.completed ? colors.text : colors.onPrimary }]}>{task.completed ? t('completedTask') : t('completeTask')}</Text></ScalePressable>
       </FadeSlideIn>
     </ScrollView>
   </SafeAreaView>;
@@ -44,7 +45,7 @@ function Info({ icon, title, value, colors, tone }: { icon: 'calendar' | 'flag' 
 
 function Missing() {
   const { colors, t } = useMemoa();
-  return <SafeAreaView style={[styles.missing, { backgroundColor: colors.background }]}><Text style={[styles.missingTitle, { color: colors.text }]}>{t('taskMissing')}</Text><Pressable onPress={() => router.back()}><Text style={[styles.backText, { color: colors.primary }]}>{t('back')}</Text></Pressable></SafeAreaView>;
+  return <SafeAreaView style={[styles.missing, { backgroundColor: colors.background }]}><Text style={[styles.missingTitle, { color: colors.text }]}>{t('taskMissing')}</Text><Pressable onPress={() => router.back()} accessibilityRole="button"><Text style={[styles.backText, { color: colors.primary }]}>{t('back')}</Text></Pressable></SafeAreaView>;
 }
 
 const styles = StyleSheet.create({

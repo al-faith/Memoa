@@ -5,7 +5,7 @@
   <p><strong>Satu ruang tenang untuk semua catatan dan rencanamu.</strong></p>
   <p>
     Aplikasi pencatatan bebas dan planner tugas bergaya <em>Warm Botanical Paper</em> dengan editor kaya elemen,
-    animasi transisi halus, penyimpanan lokal di memori HP, serta dukungan opsional Login Google &amp; Firebase.
+    animasi transisi halus, penyimpanan lokal di memori HP, sinkronisasi ke backend Memoa, serta dukungan opsional Login Google &amp; Firebase.
   </p>
 
   <p>
@@ -24,8 +24,9 @@
 Memoa dirancang supaya mencatat dan mengatur rencana harian terasa **tenang, bebas, dan tidak penuh sesak** — tanpa tergantung koneksi internet atau server berbayar.
 
 - **Local-First (Utama di Memori HP):** Semua catatan, tugas, folder, foto, video, dan rekaman suara tersimpan langsung di perangkat menggunakan `AsyncStorage`. Siap dipakai offline kapan saja, termasuk saat sudah dibuild menjadi APK.
+- **Sinkronisasi ke Backend Memoa:** Login email/password ke backend lokal (`../backend`) menyimpan data dan media ke server sendiri. Konflik revisi ditangani otomatis dengan snapshot terbaru dari server.
 - **Desain Tonal Tanpa Garis Kaku:** Menggunakan palet *Warm Botanical Paper* (Mode Terang) dan *Deep Forest Velvet* (Mode Gelap) dengan hierarki permukaan yang lembut.
-- **Animasi di Setiap Transisi:** Perpindahan layar, indikator tab yang meluncur dengan fisika pegas (*spring*), tombol responsif, progress bar animasi, dan transisi layout yang halus.
+- **Animasi di Setiap Transisi:** Perpindahan layar, indikator tab yang meluncur dengan fisika pegas (*spring*), tombol responsif, progress bar animasi, dan transisi layout yang halus — otomatis dinonaktifkan saat pengaturan *Reduce Motion* perangkat aktif.
 
 ---
 
@@ -43,8 +44,9 @@ Memoa dirancang supaya mencatat dan mengatur rencana harian terasa **tenang, beb
 - **Fokus Hari Ini:** Ringkasan progres harian dan langkah terdekat di Beranda.
 - **Manajemen Tugas:** Tanggal rencana lokal, jam tervalidasi, prioritas (*Tinggi / Menengah / Rendah* dengan aksen bar warna), catatan kecil, penanda tugas terlewat, dan filter folder/status.
 
-### 3. Cadangan Cloud Opsional (Google + Firebase)
-- Login Google dan sinkronisasi Firestore bersifat **opsional** — aplikasi tetap berjalan penuh secara lokal tanpa login.
+### 3. Akun, Sinkronisasi, & Cadangan Cloud Opsional
+- **Backend Memoa (utama):** Login/daftar dengan email & password, sinkronisasi data + upload media ke server Memoa sendiri (lihat [`../backend/README.md`](../backend/README.md)).
+- **Google + Firebase (opsional):** Login Google dan sinkronisasi profil Firestore tetap tersedia — aplikasi tetap berjalan penuh secara lokal tanpa login.
 - Aturan keamanan Firestore sudah disiapkan di [`firestore.rules`](./firestore.rules) (akses khusus pemilik akun + validasi skema).
 
 ---
@@ -57,8 +59,10 @@ Memoa dirancang supaya mencatat dan mengatur rencana harian terasa **tenang, beb
 | **UI & Animasi** | React Native `0.88`, `Animated` API, `LayoutAnimation`, `@expo/vector-icons` |
 | **Bahasa** | TypeScript + ESLint (`eslint-config-expo`) |
 | **Penyimpanan Lokal** | `@react-native-async-storage/async-storage` |
-| **Media & Gambar** | `expo-image-picker`, `expo-audio`, `react-native-svg` |
+| **Media & Gambar** | `expo-image-picker`, `expo-audio`, `expo-file-system`, `react-native-svg` |
+| **Sinkronisasi** | Backend Memoa (Node.js + SQLite), `fetch` + token JWT |
 | **Cloud Opsional** | `firebase` (Auth + Firestore), `expo-auth-session`, `expo-web-browser` |
+| **Testing** | `vitest` (unit test util) |
 
 ---
 
@@ -71,12 +75,28 @@ npx expo start -c
 ```
 Scan QR code menggunakan aplikasi **Expo Go** di HP Android/iOS, atau tekan `w` untuk membuka versi Web.
 
-### 2. Mengaktifkan Login Google & Firebase *(Opsional)*
+### 2. Menjalankan Backend Memoa *(untuk login & sinkronisasi)*
+```powershell
+cd ../backend
+npm start
+```
+- Di Web, aplikasi otomatis memakai `http://localhost:4000`.
+- Di HP, backend harus bind ke `0.0.0.0` (lihat README backend) dan aplikasi memakai IP dev server Expo secara otomatis.
+- Untuk mengatur manual, isi `EXPO_PUBLIC_API_URL` di `.env.local` (lihat `.env.example`).
+
+### 3. Mengaktifkan Login Google & Firebase *(Opsional)*
 1. Buat project di [Firebase Console](https://console.firebase.google.com/) (**Spark Plan / Rp 0**).
 2. Aktifkan **Authentication → Sign-in method** (**Google** dan/atau **Email/Password**).
 3. Aktifkan **Firestore Database** dan terapkan isi [`firestore.rules`](./firestore.rules) pada tab **Rules**.
 4. Salin `.env.example` menjadi `.env.local` lalu isi konfigurasi Firebase dan `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
 5. Jalankan ulang dengan `npx expo start -c`.
+
+### 4. Pemeriksaan Kualitas
+```powershell
+npm run lint
+npm run typecheck
+npm test
+```
 
 ---
 

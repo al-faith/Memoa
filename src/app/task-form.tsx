@@ -1,10 +1,11 @@
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { priorityCopyKey, useMemoa } from '../context/MemoaContext';
 import { Priority } from '../types';
+import { showAlert } from '../utils/alert';
 import { formatTaskDate, normalizeTaskTime, taskDateKey } from '../utils/task';
 
 const defaultFolders = ['Rumah', 'Kantor', 'Pribadi'];
@@ -25,8 +26,47 @@ function TaskFormEditor({ id }: { id?: string }) {
   const [folder, setFolder] = useState(existing?.folder ?? 'Pribadi');
   const [time, setTime] = useState(existing?.time ?? '09.00');
   const [priority, setPriority] = useState<Priority>(existing?.priority ?? 'medium');
-  const [dueDate, setDueDate] = useState<string | null>(existing?.dueDate ?? taskDateKey());
+  const initialDueDate = existing ? existing.dueDate : taskDateKey();
+  const [dueDate, setDueDate] = useState<string | null>(initialDueDate);
   const [notes, setNotes] = useState(existing?.notes ?? '');
+  const initialSnapshotRef = useRef(
+    JSON.stringify({
+      title: existing?.title ?? '',
+      folder: existing?.folder ?? 'Pribadi',
+      time: existing?.time ?? '09.00',
+      priority: existing?.priority ?? 'medium',
+      dueDate: initialDueDate,
+      notes: existing?.notes ?? '',
+    }),
+  );
+  const closeRef = useRef<() => void>(() => undefined);
+  const isDirty = () =>
+    JSON.stringify({ title, folder, time, priority, dueDate, notes }) !== initialSnapshotRef.current;
+  const handleClose = () => {
+    if (!isDirty()) {
+      router.back();
+      return;
+    }
+    showAlert(
+      l('Buang perubahan?', 'Discard changes?'),
+      l('Perubahan tugas yang belum disimpan akan hilang.', 'Your unsaved task changes will be lost.'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        { text: l('Buang', 'Discard'), style: 'destructive', onPress: () => router.back() },
+      ],
+    );
+  };
+  useEffect(() => {
+    closeRef.current = handleClose;
+  });
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
 
   const folderOptions = useMemo(() => [...new Set([...defaultFolders, ...tasks.map((task) => task.folder), folder].filter(Boolean))], [tasks, folder]);
   const baseDateOptions = [
@@ -43,12 +83,12 @@ function TaskFormEditor({ id }: { id?: string }) {
 
   const save = () => {
     if (!title.trim()) {
-      Alert.alert(t('titleMissing'), t('enterTask'));
+      showAlert(t('titleMissing'), t('enterTask'));
       return;
     }
     const normalizedTime = normalizeTaskTime(time);
     if (!normalizedTime) {
-      Alert.alert(l('Waktu belum tepat', 'Check the time'), l('Gunakan format jam seperti 09.00 atau 18.30.', 'Use a time such as 09.00 or 18.30.'));
+      showAlert(l('Waktu belum tepat', 'Check the time'), l('Gunakan format jam seperti 09.00 atau 18.30.', 'Use a time such as 09.00 or 18.30.'));
       return;
     }
 
@@ -72,7 +112,7 @@ function TaskFormEditor({ id }: { id?: string }) {
           <Text style={[styles.title, { color: colors.text }]}>{existing ? t('editTask') : t('addTask')}</Text>
           <Text style={[styles.subtitle, { color: colors.muted }]}>{l('Satu langkah kecil untuk harimu.', 'One small step for your day.')}</Text>
         </View>
-        <Pressable onPress={() => router.back()} style={[styles.close, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel={t('cancel')}><Feather name="x" size={18} color={colors.text} /></Pressable>
+        <Pressable onPress={handleClose} style={[styles.close, { borderColor: colors.border }]} accessibilityRole="button" accessibilityLabel={t('cancel')}><Feather name="x" size={18} color={colors.text} /></Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -95,7 +135,7 @@ function TaskFormEditor({ id }: { id?: string }) {
       </ScrollView>
 
       <View style={[styles.footer, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
-        <Pressable onPress={() => router.back()} style={styles.cancel} accessibilityRole="button"><Text style={[styles.cancelText, { color: colors.text }]}>{t('cancel')}</Text></Pressable>
+        <Pressable onPress={handleClose} style={styles.cancel} accessibilityRole="button"><Text style={[styles.cancelText, { color: colors.text }]}>{t('cancel')}</Text></Pressable>
         <Pressable onPress={save} style={[styles.save, { backgroundColor: colors.primary }]} accessibilityRole="button"><Text style={[styles.saveText, { color: colors.onPrimary }]}>{t('save')}</Text></Pressable>
       </View>
     </KeyboardAvoidingView>

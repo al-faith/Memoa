@@ -100,14 +100,14 @@ export default function HomeScreen() {
         >
           <FadeSlideIn distance={6}>
             <View style={styles.greeting}>
-              <ScalePressable onPress={() => router.push('/profile-form')} style={[styles.avatar, { backgroundColor: colors.tag }]} accessibilityLabel={l('Edit profil', 'Edit profile')}>
+              <ScalePressable onPress={() => router.push('/profile-form')} style={[styles.avatar, { backgroundColor: colors.tag }]} accessibilityRole="button" accessibilityLabel={l('Edit profil', 'Edit profile')}>
                 <Text style={[styles.avatarText, { color: colors.primaryStrong }]}>{profile.initials}</Text>
               </ScalePressable>
               <View style={styles.greetingCopy}>
                 <Text style={[styles.hello, { color: colors.muted }]}>{greetingByHour(language)}</Text>
                 <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{profile.name || t('hello')}</Text>
               </View>
-              <ScalePressable onPress={() => router.push('/settings')} style={[styles.setting, { backgroundColor: colors.surfaceSoft }]} accessibilityLabel={l('Pengaturan', 'Settings')}>
+              <ScalePressable onPress={() => router.push('/settings')} style={[styles.setting, { backgroundColor: colors.surfaceSoft }]} accessibilityRole="button" accessibilityLabel={l('Pengaturan', 'Settings')}>
                 <Feather name="settings" color={colors.text} size={18} />
               </ScalePressable>
             </View>
@@ -127,7 +127,7 @@ export default function HomeScreen() {
                 accessibilityLabel={t('searchAnything')}
               />
               {query.length > 0 && (
-                <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel={l('Hapus pencarian', 'Clear search')}>
+                <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={l('Hapus pencarian', 'Clear search')}>
                   <Feather name="x-circle" size={16} color={colors.muted} />
                 </Pressable>
               )}
@@ -167,7 +167,19 @@ export default function HomeScreen() {
 
           <View style={styles.contentHeader}>
             <Text style={[styles.contentTitle, { color: colors.text }]}>{modeTitle}</Text>
-            <ScalePressable onPress={() => router.push(mode === 'tasks' ? '/tasks' : '/memos')} style={styles.seeAllBtn}>
+            <ScalePressable
+              onPress={() => {
+                const trimmed = query.trim();
+                router.push(
+                  mode === 'tasks'
+                    ? { pathname: '/tasks', params: trimmed ? { q: trimmed } : {} }
+                    : { pathname: '/memos', params: trimmed ? { q: trimmed } : {} },
+                );
+              }}
+              style={styles.seeAllBtn}
+              accessibilityRole="button"
+              accessibilityLabel={l('Lihat semua', 'See all')}
+            >
               <Text style={[styles.seeAllText, { color: colors.primary }]}>{l('Lihat semua', 'See all')}</Text>
               <Feather name="chevron-right" size={14} color={colors.primary} />
             </ScalePressable>
@@ -258,6 +270,8 @@ function DailyFocus({
         <ScalePressable
           onPress={() => router.push({ pathname: '/task-detail', params: { id: task.id } })}
           style={[styles.focusTask, { backgroundColor: colors.surfaceSoft }]}
+          accessibilityRole="button"
+          accessibilityLabel={`${task.title}, ${formatTaskDate(task.dueDate, language)} ${task.time}`}
         >
           <View style={[styles.focusTaskIcon, { backgroundColor: task.priority === 'high' ? `${colors.danger}22` : colors.tag }]}>
             <Feather name={task.priority === 'high' ? 'flag' : 'check-square'} size={15} color={task.priority === 'high' ? colors.danger : colors.primary} />
@@ -280,11 +294,11 @@ function DailyFocus({
           {overdueCount > 0 ? ` · ${overdueCount} ${l('terlewat', 'overdue')}` : ''}
         </Text>
         <View style={styles.quickActions}>
-          <ScalePressable onPress={() => router.push('/task-form')} style={[styles.quickAction, { backgroundColor: colors.primary }]}>
+          <ScalePressable onPress={() => router.push('/task-form')} style={[styles.quickAction, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={l('Tugas', 'Task')}>
             <Feather name="plus" size={13} color={colors.onPrimary} />
             <Text style={[styles.quickActionText, { color: colors.onPrimary }]}>{l('Tugas', 'Task')}</Text>
           </ScalePressable>
-          <ScalePressable onPress={() => router.push('/memo-form')} style={[styles.quickAction, { backgroundColor: colors.tag }]}>
+          <ScalePressable onPress={() => router.push('/memo-form')} style={[styles.quickAction, { backgroundColor: colors.tag }]} accessibilityRole="button" accessibilityLabel={l('Memo', 'Memo')}>
             <Feather name="edit-3" size={12} color={colors.primary} />
             <Text style={[styles.quickActionText, { color: colors.primary }]}>{l('Memo', 'Memo')}</Text>
           </ScalePressable>
@@ -313,7 +327,7 @@ function EmptyHome({ mode, query, completedAll, onPress }: { mode: HomeMode; que
       <Text style={[styles.emptyTitle, { color: colors.text }]}>{title}</Text>
       <Text style={[styles.emptyBody, { color: colors.muted }]}>{body}</Text>
       {!query && (
-        <ScalePressable onPress={onPress} style={[styles.emptyButton, { backgroundColor: colors.primary }]}>
+        <ScalePressable onPress={onPress} style={[styles.emptyButton, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={action}>
           <Text style={[styles.emptyButtonText, { color: colors.onPrimary }]}>{action}</Text>
         </ScalePressable>
       )}

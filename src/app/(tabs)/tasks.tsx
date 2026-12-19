@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderFilter } from '../../components/FolderFilter';
 import { AnimatedProgressBar, FadeSlideIn, ScalePressable, TabFadeWrapper, triggerLayoutMotion } from '../../components/Motion';
@@ -15,11 +15,22 @@ type Scope = 'active' | 'completed' | 'all';
 export default function TasksScreen() {
   const { tasks, toggleTask, colors, isDark, language, t } = useMemoa();
   const insets = useSafeAreaInsets();
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const params = useLocalSearchParams<{ q?: string }>();
+  const paramQuery = typeof params.q === 'string' ? params.q : '';
+  const [searchOpen, setSearchOpen] = useState(Boolean(paramQuery));
+  const [query, setQuery] = useState(paramQuery);
   const [folder, setFolder] = useState('__all__');
   const [scope, setScope] = useState<Scope>('active');
+  const [appliedParam, setAppliedParam] = useState(paramQuery);
   const l = (indonesian: string, english: string) => (language === 'en' ? english : indonesian);
+
+  if (paramQuery !== appliedParam) {
+    setAppliedParam(paramQuery);
+    if (paramQuery) {
+      setQuery(paramQuery);
+      setSearchOpen(true);
+    }
+  }
   const folders = useMemo(() => [...new Set(tasks.map((task) => task.folder).filter(Boolean))], [tasks]);
   const active = tasks.filter((task) => !task.completed).length;
   const completed = tasks.length - active;
@@ -80,85 +91,98 @@ export default function TasksScreen() {
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: fabBottom + 86 }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <FadeSlideIn distance={6}>
-            <View style={[styles.progressCard, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]}>
-              <View style={styles.progressHead}>
-                <View>
-                  <Text style={[styles.progressTitle, { color: colors.text }]}>{l('Ritme harimu', 'Daily rhythm')}</Text>
-                  <Text style={[styles.progressCopy, { color: colors.muted }]}>{completed}/{tasks.length || 0} {l('selesai', 'done')}</Text>
+        <FlatList
+          data={shownTasks}
+          keyExtractor={(task) => task.id}
+          contentContainerStyle={[styles.content, { paddingBottom: fabBottom + 86 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={9}
+          removeClippedSubviews
+          ListHeaderComponent={
+            <>
+              <FadeSlideIn distance={6}>
+                <View style={[styles.progressCard, cardElevation(isDark, colors.shadow), { backgroundColor: colors.surface }]}>
+                  <View style={styles.progressHead}>
+                    <View>
+                      <Text style={[styles.progressTitle, { color: colors.text }]}>{l('Ritme harimu', 'Daily rhythm')}</Text>
+                      <Text style={[styles.progressCopy, { color: colors.muted }]}>{completed}/{tasks.length || 0} {l('selesai', 'done')}</Text>
+                    </View>
+                    <View style={[styles.progressValue, { backgroundColor: colors.tag }]}>
+                      <Text style={[styles.progressValueText, { color: colors.primary }]}>{Math.round(pct)}%</Text>
+                    </View>
+                  </View>
+                  <AnimatedProgressBar progress={pct} trackColor={colors.surfaceSoft} fillColor={colors.success} height={6} style={{ marginTop: 14 }} />
                 </View>
-                <View style={[styles.progressValue, { backgroundColor: colors.tag }]}>
-                  <Text style={[styles.progressValueText, { color: colors.primary }]}>{Math.round(pct)}%</Text>
+              </FadeSlideIn>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow} style={styles.scopeScroll}>
+                {scopes.map((item) => {
+                  const selected = scope === item.value;
+                  return (
+                    <ScalePressable
+                      key={item.value}
+                      onPress={() => {
+                        triggerLayoutMotion(180);
+                        setScope(item.value);
+                      }}
+                      style={[
+                        styles.scopePill,
+                        { backgroundColor: selected ? colors.primary : colors.surfaceSoft },
+                      ]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`${item.label}, ${item.count}`}
+                    >
+                      <Text style={[styles.scopeText, { color: selected ? colors.onPrimary : colors.muted }]}>{item.label}</Text>
+                      <Text style={[styles.scopeCount, { color: selected ? colors.onPrimary : colors.muted }]}>{item.count}</Text>
+                    </ScalePressable>
+                  );
+                })}
+              </ScrollView>
+
+              {folders.length > 0 && (
+                <View style={styles.folderBar}>
+                  <FolderFilter
+                    folders={folders}
+                    selected={folder}
+                    onSelect={(next) => {
+                      triggerLayoutMotion(180);
+                      setFolder(next);
+                    }}
+                    colors={colors}
+                    allLabel={t('all')}
+                  />
                 </View>
-              </View>
-              <AnimatedProgressBar progress={pct} trackColor={colors.surfaceSoft} fillColor={colors.success} height={6} style={{ marginTop: 14 }} />
-            </View>
-          </FadeSlideIn>
+              )}
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow} style={styles.scopeScroll}>
-            {scopes.map((item) => {
-              const selected = scope === item.value;
-              return (
-                <ScalePressable
-                  key={item.value}
-                  onPress={() => {
-                    triggerLayoutMotion(180);
-                    setScope(item.value);
-                  }}
-                  style={[
-                    styles.scopePill,
-                    { backgroundColor: selected ? colors.primary : colors.surfaceSoft },
-                  ]}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                >
-                  <Text style={[styles.scopeText, { color: selected ? colors.onPrimary : colors.muted }]}>{item.label}</Text>
-                  <Text style={[styles.scopeCount, { color: selected ? colors.onPrimary : colors.muted }]}>{item.count}</Text>
-                </ScalePressable>
-              );
-            })}
-          </ScrollView>
-
-          {folders.length > 0 && (
-            <View style={styles.folderBar}>
-              <FolderFilter
-                folders={folders}
-                selected={folder}
-                onSelect={(next) => {
-                  triggerLayoutMotion(180);
-                  setFolder(next);
-                }}
-                colors={colors}
-                allLabel={t('all')}
-              />
-            </View>
-          )}
-
-          {overdue > 0 && scope !== 'completed' && (
-            <FadeSlideIn distance={6}>
-              <View style={[styles.overdue, { backgroundColor: `${colors.danger}16` }]}>
-                <Feather name="alert-circle" size={16} color={colors.danger} />
-                <Text style={[styles.overdueTitle, { color: colors.text }]}>
-                  {overdue} {l('tugas melewati jadwal', 'overdue task')}{overdue > 1 ? l('', 's') : ''}
-                </Text>
-              </View>
-            </FadeSlideIn>
-          )}
-
-          {shownTasks.map((task, idx) => (
-            <FadeSlideIn key={task.id} delay={Math.min(idx * 35, 200)} distance={6}>
+              {overdue > 0 && scope !== 'completed' && (
+                <FadeSlideIn distance={6}>
+                  <View style={[styles.overdue, { backgroundColor: `${colors.danger}16` }]}>
+                    <Feather name="alert-circle" size={16} color={colors.danger} />
+                    <Text style={[styles.overdueTitle, { color: colors.text }]}>
+                      {overdue} {l('tugas melewati jadwal', 'overdue task')}{overdue > 1 ? l('', 's') : ''}
+                    </Text>
+                  </View>
+                </FadeSlideIn>
+              )}
+            </>
+          }
+          renderItem={({ item: task, index: idx }) => (
+            <FadeSlideIn delay={Math.min(idx * 35, 200)} distance={6}>
               <TaskCard
                 task={task}
                 onToggle={() => toggleTask(task.id)}
                 onPress={() => router.push({ pathname: '/task-detail', params: { id: task.id } })}
               />
             </FadeSlideIn>
-          ))}
-          {shownTasks.length === 0 && (
-            <EmptyTasks scope={scope} hasQuery={Boolean(query.trim())} onCreate={() => router.push('/task-form')} colors={colors} isDark={isDark} language={language} />
           )}
-        </ScrollView>
+          ListEmptyComponent={
+            <EmptyTasks scope={scope} hasQuery={Boolean(query.trim())} onCreate={() => router.push('/task-form')} colors={colors} isDark={isDark} language={language} />
+          }
+        />
 
         <ScalePressable
           onPress={() => router.push('/task-form')}
@@ -200,7 +224,7 @@ function EmptyTasks({ scope, hasQuery, onCreate, colors, isDark, language }: { s
       <Text style={[styles.emptyTitle, { color: colors.text }]}>{copy[0]}</Text>
       <Text style={[styles.emptyBody, { color: colors.muted }]}>{copy[1]}</Text>
       {!hasQuery && scope !== 'completed' && (
-        <ScalePressable onPress={onCreate} style={[styles.emptyCta, { backgroundColor: colors.primary }]}>
+        <ScalePressable onPress={onCreate} style={[styles.emptyCta, { backgroundColor: colors.primary }]} accessibilityRole="button">
           <Text style={[styles.emptyCtaText, { color: colors.onPrimary }]}>{language === 'en' ? 'Add a task' : 'Tambah tugas'}</Text>
         </ScalePressable>
       )}

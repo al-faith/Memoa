@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useMemoa } from '../context/MemoaContext';
 import { cardElevation, memoColorTone } from '../theme/tokens';
@@ -13,7 +14,7 @@ type MemoCardProps = {
   onFavorite?: () => void;
 };
 
-export function MemoCard({ memo, compact = false, onPress, onPin, onFavorite }: MemoCardProps) {
+export const MemoCard = memo(function MemoCard({ memo, compact = false, onPress, onPin, onFavorite }: MemoCardProps) {
   const { colors, isDark, language } = useMemoa();
   const l = (id: string, en: string) => (language === 'en' ? en : id);
   const tone = memoColorTone(memo.color, isDark);
@@ -24,6 +25,8 @@ export function MemoCard({ memo, compact = false, onPress, onPin, onFavorite }: 
       onPress={onPress}
       disabled={!onPress}
       scaleTo={0.985}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${memo.title}, ${memo.folder}${memo.pinned ? `, ${l('disematkan', 'pinned')}` : ''}${memo.favorite ? `, ${l('favorit', 'favorite')}` : ''}${memo.archived ? `, ${l('arsip', 'archived')}` : ''}`}
       style={[
         styles.card,
         compact && styles.cardCompact,
@@ -92,7 +95,7 @@ export function MemoCard({ memo, compact = false, onPress, onPin, onFavorite }: 
       </View>
     </ScalePressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

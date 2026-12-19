@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useMemoa } from '../context/MemoaContext';
 import { ThemeColors } from '../theme/tokens';
 import {
   MemoAudioBlock,
@@ -32,7 +33,20 @@ import {
   MemoVideoBlock,
   MemoWrapMode,
 } from '../types';
-import { makeMemoBlockId, resolveFontFamily } from '../utils/memoBlocks';
+import {
+  DRAWING_VIEWBOX_HEIGHT,
+  DRAWING_VIEWBOX_WIDTH,
+  MAX_CHECKLIST_ITEMS,
+  MAX_DRAWING_POINTS,
+  MAX_DRAWING_STROKES,
+  MAX_LIST_ITEMS,
+  MAX_TABLE_COLS,
+  MAX_TABLE_ROWS,
+  drawingPathFromPoints,
+  drawingPointFromTouch,
+  makeMemoBlockId,
+  resolveFontFamily,
+} from '../utils/memoBlocks';
 import { AnimatedProgressBar, triggerLayoutMotion } from './Motion';
 
 type Language = 'id' | 'en';
@@ -83,6 +97,7 @@ export function RichBlockCard({
   onAudioPress,
 }: RichBlockCardProps) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const { mediaUri } = useMemoa();
   const isResizableElement =
     block.type === 'image' ||
     block.type === 'video' ||
@@ -114,7 +129,7 @@ export function RichBlockCard({
       onPanResponderGrant: () => {
         const cur = latestRef.current.block;
         dragOriginRef.current = {
-          width: clamp(cur.width || 100, 26, 100),
+          width: clamp(cur.width || 100, 30, 100),
           height: clamp(cur.height || 200, 76, 560),
           wrap: (cur.wrap as MemoWrapMode) || 'none',
         };
@@ -126,7 +141,7 @@ export function RichBlockCard({
         const cur = latestRef.current.block;
         const safeRowWidth = Math.max(180, rowWidthRef.current);
         const effectiveDx = dragOriginRef.current.wrap === 'right' ? -gesture.dx : gesture.dx;
-        const nextWidth = Math.round(clamp(dragOriginRef.current.width + (effectiveDx / safeRowWidth) * 100, 26, 100));
+        const nextWidth = Math.round(clamp(dragOriginRef.current.width + (effectiveDx / safeRowWidth) * 100, 30, 100));
         const nextHeight = Math.round(clamp(dragOriginRef.current.height + gesture.dy, 76, 560));
 
         let nextWrap: MemoWrapMode = (cur.wrap as MemoWrapMode) || 'none';
@@ -139,7 +154,7 @@ export function RichBlockCard({
         const cur = latestRef.current.block;
         const safeRowWidth = Math.max(180, rowWidthRef.current);
         const effectiveDx = dragOriginRef.current.wrap === 'right' ? -gesture.dx : gesture.dx;
-        const nextWidth = Math.round(clamp(dragOriginRef.current.width + (effectiveDx / safeRowWidth) * 100, 26, 100));
+        const nextWidth = Math.round(clamp(dragOriginRef.current.width + (effectiveDx / safeRowWidth) * 100, 30, 100));
         const nextHeight = Math.round(clamp(dragOriginRef.current.height + gesture.dy, 76, 560));
 
         let nextWrap: MemoWrapMode = (cur.wrap as MemoWrapMode) || 'none';
@@ -158,7 +173,7 @@ export function RichBlockCard({
     setResizePanHandlers(responder.panHandlers);
   }, []);
 
-  const widthPct = clamp(block.width || 100, 26, 100);
+  const widthPct = clamp(block.width || 100, 30, 100);
   const wrap: MemoWrapMode = isResizableElement && (block.wrap === 'left' || block.wrap === 'right') ? block.wrap : 'none';
   const showSideText = isResizableElement && wrap !== 'none';
 
@@ -227,10 +242,10 @@ export function RichBlockCard({
               <RichTableBlock block={block} colors={colors} language={language} onFocus={onSelect} onChange={onChange} />
             )}
             {block.type === 'image' && (
-              <RichImageBlock block={block} colors={colors} language={language} onChange={onChange} onRequestImage={onRequestImage} />
+              <RichImageBlock block={block} colors={colors} language={language} mediaUri={mediaUri} onChange={onChange} onRequestImage={onRequestImage} />
             )}
             {block.type === 'video' && (
-              <RichVideoBlock block={block} colors={colors} language={language} onChange={onChange} onRequestVideo={onRequestVideo} />
+              <RichVideoBlock block={block} colors={colors} language={language} mediaUri={mediaUri} onChange={onChange} onRequestVideo={onRequestVideo} />
             )}
             {block.type === 'audio' && (
               <RichAudioBlock
@@ -400,10 +415,15 @@ function RichListBlock({
   onChange: (next: MemoBlock) => void;
 }) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const { notify } = useMemoa();
   const updateItem = (id: string, text: string) => {
     onChange({ ...block, items: block.items.map((it) => (it.id === id ? { ...it, text } : it)) });
   };
   const addItem = () => {
+    if (block.items.length >= MAX_LIST_ITEMS) {
+      notify(l(`Maksimal ${MAX_LIST_ITEMS} poin per daftar.`, `Maximum ${MAX_LIST_ITEMS} items per list.`));
+      return;
+    }
     triggerLayoutMotion(150);
     onChange({ ...block, items: [...block.items, { id: makeMemoBlockId('li'), text: '' }] });
   };
@@ -458,6 +478,7 @@ function RichTableBlock({
   onChange: (next: MemoBlock) => void;
 }) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const { notify } = useMemoa();
   const colCount = Math.max(1, block.rows[0]?.length ?? 2);
 
   const updateCell = (rIdx: number, cIdx: number, val: string) => {
@@ -465,6 +486,10 @@ function RichTableBlock({
     onChange({ ...block, rows: nextRows });
   };
   const addRow = () => {
+    if (block.rows.length >= MAX_TABLE_ROWS) {
+      notify(l(`Maksimal ${MAX_TABLE_ROWS} baris tabel.`, `Maximum ${MAX_TABLE_ROWS} table rows.`));
+      return;
+    }
     triggerLayoutMotion(150);
     onChange({ ...block, rows: [...block.rows, Array.from({ length: colCount }, () => '')] });
   };
@@ -474,7 +499,10 @@ function RichTableBlock({
     onChange({ ...block, rows: block.rows.slice(0, -1) });
   };
   const addCol = () => {
-    if (colCount >= 6) return;
+    if (colCount >= MAX_TABLE_COLS) {
+      notify(l(`Maksimal ${MAX_TABLE_COLS} kolom tabel.`, `Maximum ${MAX_TABLE_COLS} table columns.`));
+      return;
+    }
     triggerLayoutMotion(150);
     onChange({ ...block, rows: block.rows.map((row, ri) => [...row, ri === 0 && block.hasHeader ? `${l('Kolom', 'Col')} ${colCount + 1}` : '']) });
   };
@@ -492,7 +520,7 @@ function RichTableBlock({
         </Pressable>
         <Pressable onPress={addRow} style={[styles.miniChip, { backgroundColor: colors.tag }]}><Text style={[styles.miniChipText, { color: colors.primary }]}>+ {l('Baris', 'Row')}</Text></Pressable>
         <Pressable onPress={removeRow} disabled={block.rows.length <= 1} style={[styles.miniChip, { backgroundColor: colors.surfaceSoft }, block.rows.length <= 1 && styles.disabled]}><Text style={[styles.miniChipText, { color: colors.muted }]}>− {l('Baris', 'Row')}</Text></Pressable>
-        <Pressable onPress={addCol} disabled={colCount >= 6} style={[styles.miniChip, { backgroundColor: colors.tag }, colCount >= 6 && styles.disabled]}><Text style={[styles.miniChipText, { color: colors.primary }]}>+ {l('Kolom', 'Col')}</Text></Pressable>
+        <Pressable onPress={addCol} disabled={colCount >= MAX_TABLE_COLS} style={[styles.miniChip, { backgroundColor: colors.tag }, colCount >= MAX_TABLE_COLS && styles.disabled]}><Text style={[styles.miniChipText, { color: colors.primary }]}>+ {l('Kolom', 'Col')}</Text></Pressable>
         <Pressable onPress={removeCol} disabled={colCount <= 2} style={[styles.miniChip, { backgroundColor: colors.surfaceSoft }, colCount <= 2 && styles.disabled]}><Text style={[styles.miniChipText, { color: colors.muted }]}>− {l('Kolom', 'Col')}</Text></Pressable>
       </View>
 
@@ -544,23 +572,26 @@ function RichImageBlock({
   block,
   colors,
   language,
+  mediaUri,
   onChange,
   onRequestImage,
 }: {
   block: MemoImageBlock;
   colors: ThemeColors;
   language: Language;
+  mediaUri: <T extends string | null | undefined>(uri: T) => T;
   onChange: (next: MemoBlock) => void;
   onRequestImage: (blockId: string, source: MediaSource) => void;
 }) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
   const imgHeight = clamp(block.height || 210, 76, 560);
+  const displayUri = mediaUri(block.uri);
 
   return (
     <View style={styles.mediaBlock}>
       {block.uri ? (
         <View style={[styles.mediaFrame, { height: imgHeight, backgroundColor: colors.surfaceSoft }]}>
-          <Image source={{ uri: block.uri }} resizeMode="cover" style={styles.fullMedia} />
+          <Image source={{ uri: displayUri || block.uri }} resizeMode="cover" style={styles.fullMedia} />
           <Pressable onPress={() => onRequestImage(block.id, 'gallery')} style={[styles.overlayChip, { backgroundColor: `${colors.surface}E6` }]}>
             <Feather name="image" size={11} color={colors.primary} />
             <Text style={[styles.overlayChipText, { color: colors.text }]}>{l('Ganti', 'Replace')}</Text>
@@ -579,15 +610,13 @@ function RichImageBlock({
           </View>
         </View>
       )}
-      {block.caption ? (
-        <TextInput
-          value={block.caption}
-          onChangeText={(caption) => onChange({ ...block, caption })}
-          placeholder={l('Keterangan…', 'Caption…')}
-          placeholderTextColor={colors.muted}
-          style={[styles.captionInput, { color: colors.muted }]}
-        />
-      ) : null}
+      <TextInput
+        value={block.caption ?? ''}
+        onChangeText={(caption) => onChange({ ...block, caption })}
+        placeholder={l('Keterangan…', 'Caption…')}
+        placeholderTextColor={colors.muted}
+        style={[styles.captionInput, { color: colors.muted }]}
+      />
     </View>
   );
 }
@@ -596,18 +625,21 @@ function RichVideoBlock({
   block,
   colors,
   language,
+  mediaUri,
   onChange,
   onRequestVideo,
 }: {
   block: MemoVideoBlock;
   colors: ThemeColors;
   language: Language;
+  mediaUri: <T extends string | null | undefined>(uri: T) => T;
   onChange: (next: MemoBlock) => void;
   onRequestVideo: (blockId: string, source: MediaSource) => void;
 }) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
   const videoHeight = clamp(block.height || 210, 96, 520);
   const duration = formatDuration(block.durationMillis);
+  const displayUri = mediaUri(block.uri);
 
   return (
     <View style={styles.mediaBlock}>
@@ -615,7 +647,7 @@ function RichVideoBlock({
         Platform.OS === 'web' ? (
           <View style={[styles.mediaFrame, { height: videoHeight, backgroundColor: '#0E1712' }]}>
             {createElement('video', {
-              src: block.uri,
+              src: displayUri || block.uri,
               controls: true,
               playsInline: true,
               style: { width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 },
@@ -623,7 +655,10 @@ function RichVideoBlock({
           </View>
         ) : (
           <Pressable
-            onPress={() => block.uri && Linking.openURL(block.uri).catch(() => undefined)}
+            onPress={() => {
+              const target = displayUri || block.uri;
+              if (target) Linking.openURL(target).catch(() => undefined);
+            }}
             style={[styles.videoNativeCard, { height: videoHeight, backgroundColor: colors.primaryStrong }]}
           >
             <View style={[styles.playCircle, { backgroundColor: colors.surface }]}>
@@ -646,15 +681,13 @@ function RichVideoBlock({
           </View>
         </View>
       )}
-      {block.caption ? (
-        <TextInput
-          value={block.caption}
-          onChangeText={(caption) => onChange({ ...block, caption })}
-          placeholder={l('Keterangan…', 'Caption…')}
-          placeholderTextColor={colors.muted}
-          style={[styles.captionInput, { color: colors.muted }]}
-        />
-      ) : null}
+      <TextInput
+        value={block.caption ?? ''}
+        onChangeText={(caption) => onChange({ ...block, caption })}
+        placeholder={l('Keterangan…', 'Caption…')}
+        placeholderTextColor={colors.muted}
+        style={[styles.captionInput, { color: colors.muted }]}
+      />
     </View>
   );
 }
@@ -734,8 +767,11 @@ function RichDrawingBlock({
   onChange: (next: MemoBlock) => void;
 }) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const { notify } = useMemoa();
+  const strokeLimitMessage = language === 'en' ? `Maximum ${MAX_DRAWING_STROKES} strokes per block.` : `Maksimal ${MAX_DRAWING_STROKES} coretan per blok.`;
   const [draft, setDraft] = useState<MemoDrawingStroke | null>(null);
   const draftRef = useRef<MemoDrawingStroke | null>(null);
+  const padLayoutRef = useRef({ width: 0, height: 0 });
   const strokeWidth = block.strokeWidth ?? 3;
   const padHeight = clamp(block.height || 180, 100, 460);
 
@@ -747,11 +783,15 @@ function RichDrawingBlock({
   const [drawPanHandlers, setDrawPanHandlers] = useState<ReturnType<typeof PanResponder.create>['panHandlers'] | null>(null);
 
   useEffect(() => {
+    const toPoint = (locationX: number, locationY: number) => {
+      const layout = padLayoutRef.current;
+      return drawingPointFromTouch(locationX, locationY, layout.width, layout.height);
+    };
     const responder = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: (event) => {
-        const pt = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
+        const pt = toPoint(event.nativeEvent.locationX, event.nativeEvent.locationY);
         const stroke: MemoDrawingStroke = {
           id: makeMemoBlockId('stroke'),
           color: drawLatestRef.current.color,
@@ -763,7 +803,8 @@ function RichDrawingBlock({
       },
       onPanResponderMove: (event) => {
         if (!draftRef.current) return;
-        const pt = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
+        if (draftRef.current.points.length >= MAX_DRAWING_POINTS) return;
+        const pt = toPoint(event.nativeEvent.locationX, event.nativeEvent.locationY);
         const updated = { ...draftRef.current, points: [...draftRef.current.points, pt] };
         draftRef.current = updated;
         setDraft(updated);
@@ -771,7 +812,11 @@ function RichDrawingBlock({
       onPanResponderRelease: () => {
         if (draftRef.current && draftRef.current.points.length > 1) {
           const cur = drawLatestRef.current.block;
-          drawLatestRef.current.onChange({ ...cur, strokes: [...cur.strokes, draftRef.current] });
+          if (cur.strokes.length >= MAX_DRAWING_STROKES) {
+            notify(strokeLimitMessage);
+          } else {
+            drawLatestRef.current.onChange({ ...cur, strokes: [...cur.strokes, draftRef.current] });
+          }
         }
         draftRef.current = null;
         setDraft(null);
@@ -782,7 +827,7 @@ function RichDrawingBlock({
       },
     });
     setDrawPanHandlers(responder.panHandlers);
-  }, []);
+  }, [notify, strokeLimitMessage]);
 
   const strokes = draft ? [...block.strokes, draft] : block.strokes;
 
@@ -813,16 +858,28 @@ function RichDrawingBlock({
         </View>
       </View>
 
-      <View style={[styles.drawingPad, { height: padHeight, backgroundColor: colors.input, borderColor: colors.border }]} {...(drawPanHandlers ?? {})}>
+      <View
+        style={[styles.drawingPad, { height: padHeight, backgroundColor: colors.input, borderColor: colors.border }]}
+        onLayout={(event) => {
+          padLayoutRef.current = { width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height };
+        }}
+        {...(drawPanHandlers ?? {})}
+      >
         {strokes.length === 0 && (
           <View pointerEvents="none" style={styles.drawingHint}>
             <MaterialCommunityIcons name="draw" size={20} color={colors.primary} />
             <Text style={[styles.drawingHintText, { color: colors.muted }]}>{l('Coret di sini', 'Draw here')}</Text>
           </View>
         )}
-        <Svg width="100%" height="100%" pointerEvents="none">
+        <Svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${DRAWING_VIEWBOX_WIDTH} ${DRAWING_VIEWBOX_HEIGHT}`}
+          preserveAspectRatio="none"
+          pointerEvents="none"
+        >
           {strokes.map((stroke) => (
-            <Path key={stroke.id} d={toSvgPath(stroke.points)} stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <Path key={stroke.id} d={drawingPathFromPoints(stroke.points)} stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
           ))}
         </Svg>
       </View>
@@ -842,6 +899,7 @@ function RichTaskBlock({
   onChange: (next: MemoBlock) => void;
 }) {
   const l = (id: string, en: string) => (language === 'en' ? en : id);
+  const { notify } = useMemoa();
   const completed = block.items.filter((i) => i.completed).length;
   const pct = block.items.length ? (completed / block.items.length) * 100 : 0;
 
@@ -849,6 +907,10 @@ function RichTaskBlock({
     onChange({ ...block, items: block.items.map((item) => (item.id === itemId ? { ...item, ...patch } : item)) });
   };
   const addItem = () => {
+    if (block.items.length >= MAX_CHECKLIST_ITEMS) {
+      notify(l(`Maksimal ${MAX_CHECKLIST_ITEMS} item checklist.`, `Maximum ${MAX_CHECKLIST_ITEMS} checklist items.`));
+      return;
+    }
     triggerLayoutMotion(150);
     onChange({ ...block, items: [...block.items, { id: makeMemoBlockId('task'), text: '', completed: false }] });
   };
@@ -864,6 +926,10 @@ function RichTaskBlock({
         <View key={item.id} style={styles.taskRow}>
           <Pressable
             onPress={() => updateItem(item.id, { completed: !item.completed })}
+            hitSlop={6}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: item.completed }}
+            accessibilityLabel={item.text || l('Item checklist', 'Checklist item')}
             style={[styles.taskCheck, { borderColor: item.completed ? colors.primary : colors.border, backgroundColor: item.completed ? colors.primary : colors.input }]}
           >
             {item.completed && <Feather name="check" size={11} color={colors.onPrimary} />}
@@ -935,12 +1001,6 @@ function RichDividerBlock({
       <View style={[styles.dividerLine, { borderColor: colors.border, borderStyle: block.lineStyle === 'dashed' ? 'dashed' : 'solid' }]} />
     </Pressable>
   );
-}
-
-function toSvgPath(points: { x: number; y: number }[]) {
-  if (!points.length) return '';
-  const [first, ...rest] = points;
-  return `M ${first.x.toFixed(1)} ${first.y.toFixed(1)} ${rest.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')}`;
 }
 
 function formatDuration(ms: number) {
