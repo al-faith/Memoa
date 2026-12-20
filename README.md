@@ -24,7 +24,7 @@
 Memoa dirancang supaya mencatat dan mengatur rencana harian terasa **tenang, bebas, dan tidak penuh sesak** — tanpa tergantung koneksi internet atau server berbayar.
 
 - **Local-First (Utama di Memori HP):** Semua catatan, tugas, folder, foto, video, dan rekaman suara tersimpan langsung di perangkat menggunakan `AsyncStorage`. Siap dipakai offline kapan saja, termasuk saat sudah dibuild menjadi APK.
-- **Sinkronisasi ke Backend Memoa:** Login email/password ke backend lokal (`../backend`) menyimpan data dan media ke server sendiri. Konflik revisi ditangani otomatis dengan snapshot terbaru dari server.
+- **Sinkronisasi ke Backend Memoa:** Login email/password ke backend lokal (`backend/`) menyimpan data dan media ke server sendiri. Konflik revisi ditangani otomatis dengan snapshot terbaru dari server.
 - **Desain Tonal Tanpa Garis Kaku:** Menggunakan palet *Warm Botanical Paper* (Mode Terang) dan *Deep Forest Velvet* (Mode Gelap) dengan hierarki permukaan yang lembut.
 - **Animasi di Setiap Transisi:** Perpindahan layar, indikator tab yang meluncur dengan fisika pegas (*spring*), tombol responsif, progress bar animasi, dan transisi layout yang halus — otomatis dinonaktifkan saat pengaturan *Reduce Motion* perangkat aktif.
 
@@ -45,7 +45,7 @@ Memoa dirancang supaya mencatat dan mengatur rencana harian terasa **tenang, beb
 - **Manajemen Tugas:** Tanggal rencana lokal, jam tervalidasi, prioritas (*Tinggi / Menengah / Rendah* dengan aksen bar warna), catatan kecil, penanda tugas terlewat, dan filter folder/status.
 
 ### 3. Akun, Sinkronisasi, & Cadangan Cloud Opsional
-- **Backend Memoa (utama):** Login/daftar dengan email & password, sinkronisasi data + upload media ke server Memoa sendiri (lihat [`../backend/README.md`](../backend/README.md)).
+- **Backend Memoa (utama):** Login/daftar dengan email & password, sinkronisasi data + upload media ke server Memoa sendiri (lihat [`backend/README.md`](./backend/README.md)).
 - **Google + Firebase (opsional):** Login Google dan sinkronisasi profil Firestore tetap tersedia — aplikasi tetap berjalan penuh secara lokal tanpa login.
 - Aturan keamanan Firestore sudah disiapkan di [`firestore.rules`](./firestore.rules) (akses khusus pemilik akun + validasi skema).
 
@@ -77,7 +77,7 @@ Scan QR code menggunakan aplikasi **Expo Go** di HP Android/iOS, atau tekan `w` 
 
 ### 2. Menjalankan Backend Memoa *(untuk login & sinkronisasi)*
 ```powershell
-cd ../backend
+cd backend
 npm start
 ```
 - Di Web, aplikasi otomatis memakai `http://localhost:4000`.
